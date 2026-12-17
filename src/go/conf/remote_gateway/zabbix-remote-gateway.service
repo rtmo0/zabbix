@@ -1,0 +1,26 @@
+[Unit]
+Description=Zabbix Remote Desktop Gateway
+After=network.target
+Documentation=man:zabbix_remote_gateway(8)
+
+[Service]
+Type=simple
+User=zabbix
+Group=zabbix
+ExecStart=/usr/sbin/zabbix_remote_gateway -c /etc/zabbix/zabbix_remote_gateway.conf
+Restart=on-failure
+RestartSec=5
+# The gateway runs in the foreground; set LogType=system or console in the config.
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

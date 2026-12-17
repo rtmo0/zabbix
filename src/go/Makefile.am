@@ -22,6 +22,10 @@ WEBSERVICE_GOLDFLAGS = ${GOLDFLAGS}
 WEBSERVICE_GOLDFLAGS += -X main.applicationName=zabbix_web_service
 WEBSERVICE_GOLDFLAGS += -X main.confDefault=${WEBSERVICE_CONFIG_FILE}
 
+RDGW_GOLDFLAGS = ${GOLDFLAGS}
+RDGW_GOLDFLAGS += -X main.applicationName=zabbix_remote_gateway
+RDGW_GOLDFLAGS += -X main.confDefault=${REMOTEGATEWAY_CONFIG_FILE}
+
 if HAVE_PCRE2
 AGENT_GOTAGS = pcre2
 endif
@@ -40,6 +44,12 @@ if WEBSERVICE
 TARGETS += bin/zabbix_web_service
 INSTALL_TARGETS += install-bin/zabbix_web_service
 dist_sysconf_DATA += conf/zabbix_web_service.conf
+endif
+
+if REMOTEGATEWAY
+TARGETS += bin/zabbix_remote_gateway
+INSTALL_TARGETS += install-bin/zabbix_remote_gateway
+dist_sysconf_DATA += conf/zabbix_remote_gateway.conf
 endif
 
 all: build
@@ -62,6 +72,14 @@ bin/zabbix_web_service: FORCE
 	-o $(abs_builddir)/bin \
 	golang.zabbix.com/agent2/cmd/zabbix_web_service
 
+bin/zabbix_remote_gateway: FORCE
+	$(MKDIR_P) bin
+	$(GO) build \
+	-C $(srcdir) \
+	-ldflags="${RDGW_GOLDFLAGS}" \
+	-o $(abs_builddir)/bin \
+	golang.zabbix.com/agent2/cmd/zabbix_remote_gateway
+
 build: ${TARGETS}
 
 clean: clean-go-build clean-sbom
@@ -72,6 +90,7 @@ clean-go-build:
 	-rm -f bin/mock_server
 	-rm -f bin/zabbix_agent2
 	-rm -f bin/zabbix_web_service
+	-rm -f bin/zabbix_remote_gateway
 
 clean-sbom:
 	-rm -f sbom-mod.json
@@ -104,6 +123,10 @@ install-bin/zabbix_agent2: bin/zabbix_agent2
 
 install-bin/zabbix_web_service: bin/zabbix_web_service
 	$(INSTALL_PROGRAM) bin/zabbix_web_service "$(DESTDIR)$(sbindir)"
+
+install-bin/zabbix_remote_gateway: bin/zabbix_remote_gateway
+	$(INSTALL) -d "$(DESTDIR)$(sbindir)"
+	$(INSTALL_PROGRAM) bin/zabbix_remote_gateway "$(DESTDIR)$(sbindir)"
 
 install-exec-local: ${INSTALL_TARGETS}
 
