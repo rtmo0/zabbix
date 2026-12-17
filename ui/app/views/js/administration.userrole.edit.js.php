@@ -173,12 +173,12 @@
 				CRoleHelper::ACTIONS_REMOTE_DESKTOP_CONTROL => USER_TYPE_ZABBIX_USER
 			], JSON_FORCE_OBJECT) ?>;
 
-			const default_unchecked = <?= json_encode([
+			const default_unchecked = <?= json_encode(array_merge([
 				CRoleHelper::DEVICES_ACCESS,
 				CRoleHelper::DEVICES_ACTIONS_MANAGE_OWN,
 				CRoleHelper::DEVICES_ACTIONS_MANAGE_USER,
 				CRoleHelper::DEVICES_ACTIONS_DEFAULT_ACCESS
-			]) ?>;
+			], CRoleHelper::getOptInActions())) ?>;
 
 			for (const [id, value] of Object.entries(access_min)) {
 				const checkbox = document.getElementById(id);

@@ -706,6 +706,13 @@ $ZBX_SERVER_TLS[\'CERTIFICATE_SUBJECT\'] = \''.addcslashes($this->config['ZBX_SE
 				));
 			}
 
+			// The token is passed in the query string, so the URL must not have its own query or fragment.
+			if (strpbrk($config['gateway_url'], '?#') !== false) {
+				self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP[\'gateway_url\']',
+					_('query string and fragment are not allowed')
+				));
+			}
+
 			if ($config['token_secret'] === '') {
 				self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP[\'token_secret\']',
 					_('cannot be empty')

@@ -203,7 +203,8 @@ class CControllerUserroleEdit extends CControllerUserroleEditGeneral {
 			'api' => [],
 			'api.access' => false,
 			'api.mode' => false,
-			'actions' => array_fill_keys(CRoleHelper::getActionsByUserType($user_type), true),
+			'actions' => array_fill_keys(CRoleHelper::getOptInActions(), false)
+				+ array_fill_keys(CRoleHelper::getActionsByUserType($user_type), true),
 			'actions.default_access' => true,
 			'devices.access' => ZBX_ROLE_RULE_DISABLED,
 			'devices.actions' => array_fill_keys(CRoleHelper::getDeviceActionsByUserType($user_type), false),

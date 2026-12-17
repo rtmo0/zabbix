@@ -125,7 +125,15 @@
 			this.#setStatus(<?= json_encode(_('Connecting...')) ?>);
 
 			const view_only = this.#mode === 'view';
-			const rfb = new RFB(this.#screen, url + '?token=' + token, {viewOnly: view_only});
+			const ws_url = new URL(url);
+
+			ws_url.hash = '';
+			ws_url.searchParams.set('token', token);
+
+			const rfb = new RFB(this.#screen, ws_url.href, {viewOnly: view_only});
+
+			// Reason of the failure of this connection attempt, the "disconnect" event that follows must not hide it.
+			let failure = null;
 
 			// noVNC ignores the "viewOnly" constructor option, it must be set as a property.
 			rfb.viewOnly = view_only;
@@ -147,22 +155,30 @@
 				}
 
 				this.#rfb = null;
-				this.#setStatus(e.detail.clean
-					? <?= json_encode(_('Disconnected')) ?>
-					: <?= json_encode(_('Connection lost')) ?>
-				);
+
+				if (failure !== null) {
+					this.#setStatus(failure);
+				}
+				else {
+					this.#setStatus(e.detail.clean
+						? <?= json_encode(_('Disconnected')) ?>
+						: <?= json_encode(_('Connection lost')) ?>
+					);
+				}
+
 				this.#setConnected(false);
 				this.#reconnect_button.disabled = false;
 			});
 
 			rfb.addEventListener('securityfailure', (e) => {
-				this.#setStatus(<?= json_encode(_('Authentication failed')) ?>
-					+ (e.detail.reason ? ': ' + e.detail.reason : '')
-				);
+				failure = <?= json_encode(_('Authentication failed')) ?>
+					+ (e.detail.reason ? ': ' + e.detail.reason : '');
+				this.#setStatus(failure);
 			});
 
 			rfb.addEventListener('credentialsrequired', () => {
-				this.#setStatus(<?= json_encode(_('Remote desktop requested credentials.')) ?>);
+				failure = <?= json_encode(_('Remote desktop requested credentials.')) ?>;
+				this.#setStatus(failure);
 				rfb.disconnect();
 			});
 

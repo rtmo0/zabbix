@@ -362,6 +362,31 @@ class CRoleHelper {
 		return $rules;
 	}
 
+	/**
+	 * Gets actions rules that do not follow "actions.default_access": they are denied unless explicitly allowed in
+	 * the role.
+	 *
+	 * @return array  Returns the array of rule names.
+	 */
+	public static function getOptInActions(): array {
+		return [self::ACTIONS_REMOTE_DESKTOP_VIEW, self::ACTIONS_REMOTE_DESKTOP_CONTROL];
+	}
+
+	/**
+	 * Gets the status of an actions rule that is not stored in the role.
+	 *
+	 * @param string     $rule_name       Name of the actions rule.
+	 * @param int|string $default_access  Value of "actions.default_access" of the role.
+	 *
+	 * @return int|string  Returns ZBX_ROLE_RULE_DISABLED (as string, like rule values read from the database) for
+	 *                     opt-in rules, $default_access - otherwise.
+	 */
+	public static function getActionDefaultStatus(string $rule_name, int|string $default_access): int|string {
+		return in_array($rule_name, self::getOptInActions(), true)
+			? (string) ZBX_ROLE_RULE_DISABLED
+			: $default_access;
+	}
+
 	public static function getDeviceActionsByUserType(int $user_type): array {
 		$rules = [self::DEVICES_ACTIONS_MANAGE_OWN];
 
