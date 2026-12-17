@@ -349,6 +349,8 @@ final class CRouter {
 		'regex.list'								=> [CControllerRegExList::class,								ZBX_LAYOUT_HTMLPAGE,	'administration.regex.list'],
 		'regex.test'								=> [CControllerRegExTest::class,								ZBX_LAYOUT_JSON,		null],
 		'regex.update'								=> [CControllerRegExUpdate::class,								ZBX_LAYOUT_JSON,		null],
+		'remote.desktop.token'						=> [CControllerRemoteDesktopToken::class,						ZBX_LAYOUT_JSON,		null],
+		'remote.desktop.view'						=> [CControllerRemoteDesktopView::class,						ZBX_LAYOUT_HTMLPAGE,	'monitoring.remote.desktop.view'],
 		'report.status'								=> [CControllerReportStatus::class,								ZBX_LAYOUT_HTMLPAGE,	'report.status'],
 		'scheduledreport.create'					=> [CControllerScheduledReportCreate::class,					ZBX_LAYOUT_JSON,		null],
 		'scheduledreport.delete'					=> [CControllerScheduledReportDelete::class,					ZBX_LAYOUT_JSON,		null],

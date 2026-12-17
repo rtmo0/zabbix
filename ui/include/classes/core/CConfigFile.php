@@ -366,6 +366,10 @@ class CConfigFile {
 			$this->config['NO_AUTH_DEBUG_MODE'] = $NO_AUTH_DEBUG_MODE;
 		}
 
+		if (isset($REMOTE_DESKTOP)) {
+			$this->config['REMOTE_DESKTOP'] = $this->validateRemoteDesktop($REMOTE_DESKTOP);
+		}
+
 		$this->makeGlobal();
 
 		return $this->config;
@@ -374,7 +378,7 @@ class CConfigFile {
 	public function makeGlobal() {
 		global $DB, $ZBX_SERVER, $ZBX_SERVER_PORT, $ZBX_SERVER_NAME, $IMAGE_FORMAT_DEFAULT, $HISTORY_PROVIDERS, $SSO,
 			$ZBX_SERVER_TLS, $ZBX_FEATURE_FLAGS, $NO_AUTH_DEBUG_MODE, $TELEMETRY_PROVIDERS, $APM_CA_LOCATION,
-			$APM_CA_FILE;
+			$APM_CA_FILE, $REMOTE_DESKTOP;
 
 		$DB = $this->config['DB'];
 		$ZBX_SERVER = $this->config['ZBX_SERVER'];
@@ -389,6 +393,7 @@ class CConfigFile {
 		$TELEMETRY_PROVIDERS = $this->config['TELEMETRY_PROVIDERS'];
 		$APM_CA_LOCATION = $this->config['APM_CA_LOCATION'];
 		$APM_CA_FILE = $this->config['APM_CA_FILE'];
+		$REMOTE_DESKTOP = $this->config['REMOTE_DESKTOP'];
 	}
 
 	public function save() {
@@ -651,6 +656,64 @@ $ZBX_SERVER_TLS[\'CERTIFICATE_SUBJECT\'] = \''.addcslashes($this->config['ZBX_SE
 		$this->config['TELEMETRY_PROVIDERS'] = [];
 		$this->config['APM_CA_LOCATION'] = '';
 		$this->config['APM_CA_FILE'] = '';
+		$this->config['REMOTE_DESKTOP'] = [
+			'gateway_url' => '',
+			'token_secret' => '',
+			'token_ttl' => 60
+		];
+	}
+
+	/**
+	 * Get valid remote desktop gateway configuration.
+	 *
+	 * @param mixed $remote_desktop
+	 *
+	 * @throws ConfigFileException
+	 */
+	protected function validateRemoteDesktop($remote_desktop): array {
+		$config = $this->config['REMOTE_DESKTOP'];
+
+		if (!is_array($remote_desktop)) {
+			self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP', _('an array is expected')));
+		}
+
+		foreach (['gateway_url', 'token_secret'] as $field) {
+			if (array_key_exists($field, $remote_desktop)) {
+				if (!is_string($remote_desktop[$field])) {
+					self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP[\''.$field.'\']',
+						_('a string is expected')
+					));
+				}
+
+				$config[$field] = trim($remote_desktop[$field]);
+			}
+		}
+
+		if (array_key_exists('token_ttl', $remote_desktop)) {
+			if (!is_int($remote_desktop['token_ttl']) || $remote_desktop['token_ttl'] < 1) {
+				self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP[\'token_ttl\']',
+					_('a positive integer is expected')
+				));
+			}
+
+			$config['token_ttl'] = $remote_desktop['token_ttl'];
+		}
+
+		if ($config['gateway_url'] !== '') {
+			if (!preg_match('/^wss?:\/\/[^\s\/?#]+/i', $config['gateway_url'])) {
+				self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP[\'gateway_url\']',
+					_('a WebSocket URL is expected')
+				));
+			}
+
+			if ($config['token_secret'] === '') {
+				self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP[\'token_secret\']',
+					_('cannot be empty')
+				));
+			}
+		}
+
+		return $config;
 	}
 
 	/**

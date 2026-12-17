@@ -811,6 +811,43 @@ class CAudit {
 	}
 
 	/**
+	 * Add audit record about access to the host remote desktop.
+	 *
+	 * @param string $userid
+	 * @param string $ip
+	 * @param string $username
+	 * @param array  $host
+	 * @param string $host['hostid']
+	 * @param string $host['host']
+	 * @param string $mode      CRemoteDesktopHelper::MODE_*
+	 */
+	public static function logRemoteDesktop(string $userid, string $ip, string $username, array $host,
+			string $mode): void {
+		if (!self::isAuditEnabled()) {
+			return;
+		}
+
+		$resource_name = $host['host'];
+
+		if (mb_strlen($resource_name) > 255) {
+			$resource_name = mb_substr($resource_name, 0, 252).'...';
+		}
+
+		DB::insertBatch('auditlog', [[
+			'userid' => $userid,
+			'username' => $username,
+			'clock' => time(),
+			'ip' => substr($ip, 0, DB::getFieldLength('auditlog', 'ip')),
+			'action' => self::ACTION_EXECUTE,
+			'resourcetype' => self::RESOURCE_HOST,
+			'resourceid' => $host['hostid'],
+			'resourcename' => $resource_name,
+			'recordsetid' => self::getRecordSetId(),
+			'details' => json_encode(['host.remote_desktop.mode' => [self::DETAILS_ACTION_ADD, $mode]])
+		]]);
+	}
+
+	/**
 	 * Return recordsetid. Generate recordsetid if it has not been generated yet.
 	 *
 	 * @return string

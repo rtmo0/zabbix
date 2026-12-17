@@ -1,0 +1,5 @@
+noVNC core library, version 1.7.0 (commit 63107bd06d9e1f6136ff21aeda8cd62cbf0d433e)
+Source: https://github.com/novnc/noVNC
+
+Included unmodified: core/ (MPL-2.0, see LICENSE.txt and LICENSE.MPL-2.0),
+vendor/pako/ (MIT, see vendor/pako/LICENSE).
