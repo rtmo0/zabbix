@@ -476,9 +476,10 @@ func TestSessionTimeouts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
+			// the default 30 s ping interval is kept: the timeouts must not depend on it
 			e := newTestEnv(t, tc.tweak)
-			e.s.pingInterval = 100 * time.Millisecond
 			e.connectAgent(t, "host1", testAgentKey, echoVNC)
+			start := time.Now()
 
 			ws, _, err := e.dial(e.token(t, "host1", remotedesktop.ModeControl, time.Now().Add(time.Minute)))
 			if err != nil {
@@ -516,7 +517,50 @@ func TestSessionTimeouts(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.reason) {
 				t.Fatalf("close error = %v, want %q", err, tc.reason)
 			}
+
+			if d := time.Since(start); d < time.Second || d > 3*time.Second {
+				t.Fatalf("closed after %v, want about 1s", d)
+			}
 		})
+	}
+}
+
+// TestSilentAgentReleasesSlot checks that a session ends, and frees its slot, when the browser
+// leaves and the agent neither answers the stream close nor sends anything.
+func TestSilentAgentReleasesSlot(t *testing.T) {
+	t.Parallel()
+
+	e := newTestEnv(t, func(o *Options) { o.MaxSessions = 1 })
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+
+	e.connectAgent(t, "host1", testAgentKey, func(net.Conn) { <-release })
+
+	future := time.Now().Add(time.Minute)
+
+	ws, _, err := e.dial(e.token(t, "host1", remotedesktop.ModeControl, future))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ws.Close()
+
+	start := time.Now()
+
+	waitFor(t, "slot taken again", func() bool {
+		ws2, _, err := e.dial(e.token(t, "host1", remotedesktop.ModeControl, future))
+		if err != nil {
+			return false
+		}
+
+		ws2.Close()
+
+		return true
+	})
+
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("slot freed after %v", d)
 	}
 }
 

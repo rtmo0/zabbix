@@ -66,7 +66,8 @@ var errRFBUnsupported = errors.New("unsupported RFB stream in view mode")
 // ClientInit) and then parses client messages, dropping KeyEvent, PointerEvent, ClientCutText
 // and the extension messages that also inject input or change the remote machine (xvp,
 // SetDesktopSize, GII, QEMU key/audio). ClientInit is forced to shared so a viewer cannot
-// disconnect other clients. Anything it cannot parse is an error: the session must be closed
+// disconnect other clients, and the ExtendedMouseButtons pseudo-encoding is removed from
+// SetEncodings so PointerEvent keeps its fixed length. Anything it cannot parse is an error: the session must be closed
 // rather than pass bytes it does not understand.
 //
 // Data may arrive split at any byte. filterClient and observeServer may be called from different
@@ -232,26 +233,64 @@ func (f *rfbViewFilter) startSecurity(secType int) error {
 }
 
 // message collects a message header in f.buf; once the message length is known it forwards or
-// drops the header and arranges the rest of the message to be forwarded or dropped.
+// drops the header and arranges the rest of the message to be forwarded or dropped. A header that
+// is complete is handled at once, even when p ends with it, so a message without a body (e.g. an
+// empty Fence) is not held back until the client sends something else.
 func (f *rfbViewFilter) message(p []byte, out *[]byte) ([]byte, error) {
-	need, total, drop, err := rfbMessageInfo(f.buf)
-	if err != nil {
-		return nil, err
+	for {
+		need, total, drop, err := rfbMessageInfo(f.buf)
+		if err != nil {
+			return nil, err
+		}
+
+		if need > 0 {
+			if len(p) == 0 {
+				return p, nil
+			}
+
+			p = f.collect(p, len(f.buf)+need)
+
+			continue
+		}
+
+		f.remaining = total - int64(len(f.buf))
+		f.dropping = drop
+
+		if !drop {
+			if f.buf[0] == rfbSetEncodings {
+				f.buf = stripEncodings(f.buf)
+			}
+
+			*out = append(*out, f.buf...)
+		}
+
+		f.buf = f.buf[:0]
+
+		return p, nil
+	}
+}
+
+// rfbEncExtendedMouseButtons is the pseudo-encoding that makes PointerEvent 7 bytes long when the
+// button mask has the marker bit set. Whether the server confirmed it can only be seen by decoding
+// every FramebufferUpdate, so in view mode the client must not offer it.
+const rfbEncExtendedMouseButtons = -316
+
+// stripEncodings removes the encodings the view filter cannot follow from a complete SetEncodings
+// message and returns the message with the count adjusted.
+func stripEncodings(m []byte) []byte {
+	out := m[:4]
+
+	for i := 4; i+4 <= len(m); i += 4 {
+		if int32(binary.BigEndian.Uint32(m[i:])) == rfbEncExtendedMouseButtons { //nolint:gosec // RFB S32
+			continue
+		}
+
+		out = append(out, m[i:i+4]...)
 	}
 
-	if need > 0 {
-		return f.collect(p, len(f.buf)+need), nil
-	}
+	binary.BigEndian.PutUint16(out[2:4], uint16((len(out)-4)/4)) //nolint:gosec // not above the original
 
-	if !drop {
-		*out = append(*out, f.buf...)
-	}
-
-	f.remaining = total - int64(len(f.buf))
-	f.dropping = drop
-	f.buf = f.buf[:0]
-
-	return p, nil
+	return out
 }
 
 // rfbMessageInfo inspects the collected beginning of a client message. If more header bytes are
@@ -272,7 +311,13 @@ func rfbMessageInfo(h []byte) (need int, total int64, drop bool, err error) {
 			return n, 0, false, nil
 		}
 
-		return 0, 4 + 4*int64(binary.BigEndian.Uint16(h[2:4])), false, nil
+		// The whole message (at most 256 KiB) is collected so that stripEncodings can rewrite it.
+		total := 4 + 4*int(binary.BigEndian.Uint16(h[2:4]))
+		if n := atLeast(total); n > 0 {
+			return n, 0, false, nil
+		}
+
+		return 0, int64(total), false, nil
 	case rfbFramebufferUpdateRequest, rfbEnableContinuousUpdates:
 		return 0, 10, false, nil
 	case rfbKeyEvent:

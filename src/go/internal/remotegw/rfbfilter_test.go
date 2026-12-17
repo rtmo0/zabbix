@@ -42,6 +42,12 @@ var (
 	msgQemuAud  = []byte{255, 1, 0, 2, 3, 2, 0, 0, 0xac, 0x44}
 	msgGiiLE    = []byte{253, 0x00, 2, 0, 9, 9}
 	msgGiiBE    = []byte{253, 0x80, 0, 2, 9, 9}
+
+	msgPointerB8    = []byte{5, 0x80, 0, 10, 0, 20} // button 8: the marker bit of an extended event
+	msgFenceEmpty   = []byte{248, 0, 0, 0, 0, 0, 0, 0, 0}
+	msgEncsEmpty    = []byte{2, 0, 0, 0}
+	msgEncsExtMouse = []byte{2, 0, 0, 3, 0, 0, 0, 7, 0xff, 0xff, 0xfe, 0xc4, 0xff, 0xff, 0xff, 0x21}
+	msgEncsStripped = []byte{2, 0, 0, 2, 0, 0, 0, 7, 0xff, 0xff, 0xff, 0x21}
 )
 
 func TestRFBViewFilter(t *testing.T) {
@@ -78,6 +84,26 @@ func TestRFBViewFilter(t *testing.T) {
 			server: server38,
 			client: cat(rfbV38, []byte{1, 1}, msgXvp, msgDesktop, msgQemuKey, msgQemuAud, msgGiiLE, msgGiiBE, msgFBUR),
 			want:   cat(rfbV38, []byte{1, 1}, msgFBUR),
+		},
+		{
+			// noVNC offers ExtendedMouseButtons (-316); if the server confirmed it, noVNC would send
+			// 7-byte PointerEvents the filter cannot tell from 6-byte ones
+			name:   "+setEncodingsStripsExtendedMouseButtons",
+			server: server38,
+			client: cat(rfbV38, []byte{1, 1}, msgEncsExtMouse, msgPointerB8, msgFBUR),
+			want:   cat(rfbV38, []byte{1, 1}, msgEncsStripped, msgFBUR),
+		},
+		{
+			name:   "+setEncodingsOnlyExtendedMouseButtons",
+			server: server38,
+			client: cat(rfbV38, []byte{1, 1}, []byte{2, 0, 0, 1, 0xff, 0xff, 0xfe, 0xc4}, msgFBUR),
+			want:   cat(rfbV38, []byte{1, 1}, []byte{2, 0, 0, 0}, msgFBUR),
+		},
+		{
+			name:   "+emptyBodies",
+			server: server38,
+			client: cat(rfbV38, []byte{1, 1}, msgFenceEmpty, msgEncsEmpty, msgPointer, msgFBUR),
+			want:   cat(rfbV38, []byte{1, 1}, msgFenceEmpty, msgEncsEmpty, msgFBUR),
 		},
 		{
 			name:   "+v33None",
@@ -194,6 +220,37 @@ func TestRFBViewFilterLargeCutText(t *testing.T) {
 
 	if diff := cmp.Diff(cat(rfbV38, []byte{1, 1}, msgFBUR), got); diff != "" {
 		t.Fatalf("output mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestRFBViewFilterNoHoldBack checks that a message is forwarded as soon as its last byte arrives,
+// also when the input block ends right after a header and the message has no body, since the
+// client may wait for the server's answer before sending anything else.
+func TestRFBViewFilterNoHoldBack(t *testing.T) {
+	t.Parallel()
+
+	msgs := [][]byte{msgFenceEmpty, msgEncsEmpty, msgEncsExtMouse, msgFence, msgFBUR, msgPixelFmt}
+	wants := [][]byte{msgFenceEmpty, msgEncsEmpty, msgEncsStripped, msgFence, msgFBUR, msgPixelFmt}
+
+	for _, chunk := range []int{0, 1, 2, 5} {
+		f := newRFBViewFilter()
+		f.observeServer([]byte("RFB 003.008\n"))
+
+		got, err := feed(f, cat(rfbV38, []byte{1, 1}), chunk)
+		if err != nil || !bytes.Equal(got, cat(rfbV38, []byte{1, 1})) {
+			t.Fatalf("chunk %d: handshake: %q, %v", chunk, got, err)
+		}
+
+		for i, m := range msgs {
+			got, err := feed(f, m, chunk)
+			if err != nil {
+				t.Fatalf("chunk %d, message %d: %v", chunk, i, err)
+			}
+
+			if diff := cmp.Diff(wants[i], got); diff != "" {
+				t.Fatalf("chunk %d, message %d not forwarded at once (-want +got):\n%s", chunk, i, diff)
+			}
+		}
 	}
 }
 

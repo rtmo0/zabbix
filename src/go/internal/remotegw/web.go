@@ -253,7 +253,21 @@ func (s *Server) bridge(ws *websocket.Conn, stream net.Conn, filter *rfbViewFilt
 	ticker := time.NewTicker(s.pingInterval)
 	defer ticker.Stop()
 
+	// The idle timer fires when the session could have been idle for IdleTimeout and is re-armed
+	// for the rest of it if there was activity meanwhile, independently of the ping interval.
 	idle := time.Duration(s.opts.IdleTimeout) * time.Second
+
+	var (
+		idleTimer   *time.Timer
+		idleTimeout <-chan time.Time
+	)
+
+	if idle > 0 {
+		idleTimer = time.NewTimer(idle)
+		defer idleTimer.Stop()
+
+		idleTimeout = idleTimer.C
+	}
 
 	var (
 		reason    string
@@ -274,13 +288,16 @@ loop:
 			closeCode = websocket.CloseGoingAway
 
 			break loop
-		case <-ticker.C:
-			if idle > 0 && s.now().Sub(time.Unix(0, lastActivity.Load())) >= idle {
+		case <-idleTimeout:
+			left := idle - s.now().Sub(time.Unix(0, lastActivity.Load()))
+			if left <= 0 {
 				reason = "idle timeout"
 
 				break loop
 			}
 
+			idleTimer.Reset(left)
+		case <-ticker.C:
 			err := ws.WriteControl(websocket.PingMessage, nil, s.now().Add(wsWriteTimeout))
 			if err != nil {
 				reason = "browser: " + err.Error()
@@ -297,8 +314,12 @@ loop:
 
 	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(closeCode, closeText),
 		s.now().Add(time.Second))
-	ws.Close()     //nolint:errcheck,gosec // ends browserToAgent
-	stream.Close() //nolint:errcheck,gosec // ends agentToBrowser
+	ws.Close() //nolint:errcheck,gosec // ends browserToAgent
+	// yamux Close only half-closes the stream: Read keeps waiting for the agent's FIN, and a Write
+	// may wait for window. An expired deadline ends both at once, so the session slot is not held
+	// by an agent that does not answer.
+	stream.SetDeadline(time.Now()) //nolint:errcheck,gosec // yamux streams never fail it
+	stream.Close()                 //nolint:errcheck,gosec // tells the agent the session is over
 	wg.Wait()
 
 	return reason
