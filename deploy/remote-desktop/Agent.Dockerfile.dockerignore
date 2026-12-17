@@ -1,0 +1,17 @@
+.git
+**/.env*
+**/*.key
+**/*.pem
+**/state
+**/.setup-*
+**/out
+**/node_modules
+**/dist
+**/.DS_Store
+src/go/bin
+ui/conf/zabbix.conf.php
+**/config.status
+**/config.log
+**/autom4te.cache
+**/*.o
+**/*.a

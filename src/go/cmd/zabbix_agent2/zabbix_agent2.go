@@ -41,6 +41,7 @@ import (
 	"golang.zabbix.com/agent2/pkg/version"
 	"golang.zabbix.com/agent2/pkg/zbxlib"
 	_ "golang.zabbix.com/agent2/plugins"
+	"golang.zabbix.com/agent2/plugins/remotedesktop"
 	"golang.zabbix.com/sdk/conf"
 	"golang.zabbix.com/sdk/errs"
 	"golang.zabbix.com/sdk/log"
@@ -539,6 +540,9 @@ func runAgent(isForeground bool, configPath string, systemOpt agent.PluginSystem
 	profilerControl.Start(profilerCtx)
 	registerProfilerCommands(profilerControl)
 
+	// The gateway connection must not depend on the remote.desktop.status item being monitored.
+	remotedesktop.StartService(&agent.Options)
+
 	err = waitStop()
 	if err != nil {
 		log.Errf("cannot start agent: %s", err.Error())
@@ -560,6 +564,7 @@ func runAgent(isForeground bool, configPath string, systemOpt agent.PluginSystem
 	}
 
 	monitor.Wait(monitor.Input)
+	remotedesktop.StopService()
 	manager.Stop()
 	monitor.Wait(monitor.Scheduler)
 

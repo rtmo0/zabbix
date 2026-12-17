@@ -1,0 +1,65 @@
+name: zabbix-storage
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zabbix
+      POSTGRES_PASSWORD_FILE: /run/pg-private/admin
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    entrypoint: ["/bin/sh", "/bootstrap/postgres.sh"]
+    tmpfs:
+      - /run/pg-private
+      - /docker-entrypoint-initdb.d
+    volumes:
+      - ../state/storage/pg:/bootstrap/input:ro
+      - ./postgres.sh:/bootstrap/postgres.sh:ro
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:15432:5432"
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d zabbix && psql -U postgres -d zabbix -Atqc 'SELECT 1 FROM portal_identity LIMIT 0'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+  clickhouse:
+    profiles: [clickhouse]
+    image: clickhouse/clickhouse-server:26.8
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "/bootstrap/clickhouse.sh"]
+    environment:
+      CLICKHOUSE_USER: storage_admin
+      CLICKHOUSE_PASSWORD_FILE: /run/ch-private/admin
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    tmpfs:
+      - /run/ch-private
+      - /docker-entrypoint-initdb.d
+    volumes:
+      - ../state/storage/ch:/bootstrap/input:ro
+      - ./clickhouse.sh:/bootstrap/clickhouse.sh:ro
+      - chdata:/var/lib/clickhouse
+    ports:
+      - "127.0.0.1:18123:8123"
+    networks: [backend]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          CLICKHOUSE_PASSWORD=$$(head -n 1 /run/ch-private/admin)
+          clickhouse-client --user storage_admin
+          --query "SELECT count() FROM system.tables WHERE database='zabbix' AND
+          name IN ('history','history_uint','history_str','history_text','history_json','history_log',
+          'otel_logs','otel_traces','otel_metrics_sum','otel_metrics_gauge','otel_metrics_histogram','otel_metrics_exponential_histogram')"
+          | grep -qx 12
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+networks:
+  backend:
+    name: zabbix-storage-backend
+volumes:
+  pgdata:
+  chdata:

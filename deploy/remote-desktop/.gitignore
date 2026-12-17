@@ -1,0 +1,5 @@
+/.env
+/state/
+/.setup-*/
+/out/
+/__pycache__/

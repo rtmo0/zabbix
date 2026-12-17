@@ -33,6 +33,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/hashicorp/yamux"
 	"golang.zabbix.com/agent2/pkg/remotedesktop"
+	"golang.zabbix.com/sdk/conf"
 	"golang.zabbix.com/sdk/log"
 )
 
@@ -63,7 +64,7 @@ func newTestEnv(t *testing.T, tweak func(*Options)) *testEnv {
 
 	opts := Options{
 		ListenAgents: ":0", ListenWeb: "127.0.0.1:0", TLSCertFile: "x", TLSKeyFile: "x",
-		AgentKey: testAgentKey, TokenSecret: testSecret, MaxSessions: 10, LogType: "console",
+		AgentKey: []string{"host1:" + testAgentKey, "host2:" + testAgentKey + "2"}, TokenSecret: testSecret, MaxSessions: 10, LogType: "console",
 	}
 	if tweak != nil {
 		tweak(&opts)
@@ -100,9 +101,11 @@ func (e *testEnv) token(t *testing.T, host, mode string, exp time.Time) string {
 }
 
 func (e *testEnv) dial(token string) (*websocket.Conn, *http.Response, error) {
-	url := "ws" + strings.TrimPrefix(e.web.URL, "http") + "/ws?token=" + token
+	url := "ws" + strings.TrimPrefix(e.web.URL, "http") + "/ws"
 
-	return websocket.DefaultDialer.Dial(url, nil)
+	dialer := *websocket.DefaultDialer
+	dialer.Subprotocols = []string{"binary", "zabbix." + token}
+	return dialer.Dial(url, nil)
 }
 
 // fakeAgent is an agent 2 RemoteDesktop plugin connected over net.Pipe.
@@ -364,6 +367,16 @@ func TestWebRejects(t *testing.T) {
 		}
 	}
 
+	legacy := e.token(t, "host1", remotedesktop.ModeControl, future)
+	resp, err := http.Get(e.web.URL + "/ws?token=" + legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatal("query string credentials should be ignored")
+	}
+
 	check("no token", "", http.StatusUnauthorized)
 	check("expired", e.token(t, "host1", remotedesktop.ModeControl, time.Now().Add(-time.Second)), http.StatusUnauthorized)
 
@@ -375,7 +388,7 @@ func TestWebRejects(t *testing.T) {
 	// a token rejected because the host is not connected is not consumed
 	tok2 := e.token(t, "host2", remotedesktop.ModeControl, future)
 	check("unknown host", tok2, http.StatusNotFound)
-	e.connectAgent(t, "host2", testAgentKey, echoVNC)
+	e.connectAgent(t, "host2", testAgentKey+"2", echoVNC)
 
 	ws2, _, err := e.dial(tok2)
 	if err != nil {
@@ -418,11 +431,36 @@ func TestAgentAuth(t *testing.T) {
 	}
 }
 
+func TestHostKeys(t *testing.T) {
+	var opts Options
+	config := "TLSCertFile=x\nTLSKeyFile=y\nTokenSecret=" + testSecret +
+		"\nAgentKey=host1:" + testAgentKey + "\nAgentKey=host2:" + testAgentKey + "2\n"
+	if err := conf.UnmarshalStrict([]byte(config), &opts); err != nil {
+		t.Fatal(err)
+	}
+	if err := opts.Validate(); err != nil || len(opts.AgentKey) != 2 {
+		t.Fatalf("valid multi-host configuration rejected: %v", err)
+	}
+	for _, entry := range []string{testAgentKey, "host1:" + testAgentKey + "3", "host3:" + testAgentKey, "host3:short", "host3:" + testSecret} {
+		opts.AgentKey[1] = entry
+		if opts.Validate() == nil {
+			t.Fatal("invalid host key configuration accepted")
+		}
+	}
+}
+
 func TestAgentReplaced(t *testing.T) {
 	t.Parallel()
 
 	e := newTestEnv(t, nil)
 	first, _ := e.connectAgent(t, "host1", testAgentKey, echoVNC)
+	current := e.s.agents.get("host1")
+	for _, host := range []string{"host1", "unknown"} {
+		_, resp := e.connectAgent(t, host, testAgentKey+"2", echoVNC)
+		if resp.Status != remotedesktop.StatusError || e.s.agents.get("host1") != current || current.session.IsClosed() {
+			t.Fatal("foreign key accepted or existing connection displaced")
+		}
+	}
 	second, _ := e.connectAgent(t, "host1", testAgentKey, echoVNC)
 
 	select {

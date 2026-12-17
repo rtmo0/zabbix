@@ -19,6 +19,7 @@ import (
 	"crypto/x509"
 	"net"
 	"os"
+	"strconv"
 
 	"golang.zabbix.com/agent2/pkg/remotedesktop"
 	"golang.zabbix.com/sdk/conf"
@@ -37,7 +38,19 @@ type Options struct {
 }
 
 // Configure applies the plugin options. Timeout defaults to the global agent Timeout.
+// The options of a held connection are not changed: StartService and the scheduler pass the same
+// agent options.
 func (p *Plugin) Configure(global *plugin.GlobalOptions, options any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.holders > 0 {
+		return
+	}
+
+	p.options = Options{}
+	p.tlsConfig = nil
+
 	err := conf.UnmarshalStrict(options, &p.options)
 	if err != nil {
 		p.Errf("cannot unmarshal configuration options: %s", err)
@@ -84,8 +97,8 @@ func newTLSConfig(o *Options) (*tls.Config, error) {
 		return nil, errs.New("Plugins.RemoteDesktop.Gateway must be set")
 	}
 
-	host, _, err := net.SplitHostPort(o.Gateway)
-	if err != nil || host == "" {
+	host, port, err := net.SplitHostPort(o.Gateway)
+	if err != nil || host == "" || !validPort(port) {
 		return nil, errs.Errorf("invalid Plugins.RemoteDesktop.Gateway %q, expected <host>:<port>", o.Gateway)
 	}
 
@@ -115,4 +128,11 @@ func newTLSConfig(o *Options) (*tls.Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// validPort reports whether port is a decimal TCP port number in 1..65535.
+func validPort(port string) bool {
+	n, err := strconv.ParseUint(port, 10, 16)
+
+	return err == nil && n > 0
 }

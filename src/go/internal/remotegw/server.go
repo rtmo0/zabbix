@@ -42,7 +42,7 @@ const (
 type Server struct {
 	opts      Options
 	secret    []byte
-	agentKey  []byte
+	agentKeys map[string][]byte
 	tlsConfig *tls.Config
 
 	agents *registry
@@ -80,10 +80,16 @@ func New(opts Options) (*Server, error) {
 }
 
 func newServer(opts Options) *Server {
+	keys := make(map[string][]byte, len(opts.AgentKey))
+	for _, entry := range opts.AgentKey {
+		host, key, _ := strings.Cut(entry, ":")
+		keys[host] = []byte(key)
+	}
+
 	return &Server{
 		opts:         opts,
 		secret:       []byte(opts.TokenSecret),
-		agentKey:     []byte(opts.AgentKey),
+		agentKeys:    keys,
 		agents:       newRegistry(),
 		nonces:       newNonceStore(),
 		slots:        make(chan struct{}, opts.MaxSessions),
@@ -264,7 +270,7 @@ func (s *Server) agentHandshake(conn net.Conn) (*remotedesktop.Hello, error) {
 	var reject string
 
 	switch {
-	case subtle.ConstantTimeCompare([]byte(hello.AgentKey), s.agentKey) != 1:
+	case len(s.agentKeys[hello.Host]) == 0 || subtle.ConstantTimeCompare([]byte(hello.AgentKey), s.agentKeys[hello.Host]) != 1:
 		reject = "authentication failed"
 	case hello.Version != remotedesktop.ProtocolVersion:
 		reject = "unsupported protocol version"

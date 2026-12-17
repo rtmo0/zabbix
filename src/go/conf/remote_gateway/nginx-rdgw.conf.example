@@ -1,0 +1,23 @@
+# The one-time token travels in Sec-WebSocket-Protocol. Never log this header.
+# Include inside the "server { ... }" block of the Zabbix frontend (same domain, TLS).
+# The gateway listens on 127.0.0.1:10061 (ListenWeb) and speaks plain HTTP/WebSocket.
+
+location = /rdgw/ws {
+    access_log off;
+
+    proxy_pass http://127.0.0.1:10061/ws;
+    proxy_http_version 1.1;
+
+    proxy_set_header Upgrade    $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host       $host;
+    proxy_set_header X-Real-IP  $remote_addr;
+
+    # Long-lived WebSocket: do not close idle sessions after the default 60s.
+    # Keep these >= the gateway IdleTimeout/SessionTimeout.
+    proxy_read_timeout  3600s;
+    proxy_send_timeout  3600s;
+    proxy_buffering     off;
+}
+
+# /status must not be reachable from outside: do not proxy it.

@@ -7,6 +7,8 @@ Scripts Overview
 clickhouse.sh - helper script, not to be used directly
 
 Schema Creation Scripts:
+Use ./history_all.sh --print-sql -d zabbix or ./otel_all.sh --print-sql -d zabbix
+to generate standalone DDL without contacting a server. This mode does not support clusters.
 - history_all.sh - invokes all history schema creation scripts
 
 - history_schema.sh

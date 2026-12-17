@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Zabbix">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#57c5ff"/><stop offset=".48" stop-color="#087aff"/><stop offset="1" stop-color="#4542cf"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#95ebff"/><stop offset=".52" stop-color="#fff"/><stop offset="1" stop-color="#c6ecff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="17" fill="url(#tile)"/>
+  <path d="M17 20h29L18 47h29" fill="none" stroke="#09247b" opacity=".22" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M17 18h29L18 45h29" fill="none" stroke="url(#fold)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M17 18h29M18 45h29" stroke="white" stroke-width="8" stroke-linecap="round"/>
+</svg>

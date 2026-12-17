@@ -75,6 +75,14 @@ class CHtmlPageHeader {
 	public function addCssFile(string $css_file): self {
 		$this->css_files[$css_file] = $css_file;
 
+		if ($css_file === 'assets/styles/'.$this->theme.'.css') {
+			$this->css_files['assets/styles/brand.css'] = 'assets/styles/brand.css';
+		}
+
+		if ($css_file === 'assets/styles/blue-theme.css') {
+			$this->css_files['assets/styles/studio.css'] = 'assets/styles/studio.css';
+		}
+
 		return $this;
 	}
 
@@ -140,7 +148,7 @@ class CHtmlPageHeader {
 				<link rel="apple-touch-icon-precomposed" sizes="120x120" href="assets/img/apple-touch-icon-120x120-precomposed.png">
 				<link rel="apple-touch-icon-precomposed" sizes="152x152" href="assets/img/apple-touch-icon-152x152-precomposed.png">
 				<link rel="apple-touch-icon-precomposed" sizes="180x180" href="assets/img/apple-touch-icon-180x180-precomposed.png">
-				<link rel="icon" sizes="192x192" href="assets/img/touch-icon-192x192.png">
+				<link rel="icon" type="image/svg+xml" sizes="any" href="assets/img/studio-mark.svg">
 				<meta name="msapplication-TileImage" content="assets/img/ms-tile-144x144.png">
 				<meta name="msapplication-TileColor" content="#d40000">
 				<meta name="msapplication-config" content="none"/>

@@ -22,6 +22,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -78,7 +79,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	client := clientAddr(r)
 	now := s.now()
 
-	p, err := remotedesktop.Verify(r.URL.Query().Get("token"), s.secret, now)
+	// Select only "binary" in the response. Never echo the credential or put it in the request URI.
+	var token string
+	if protocols := websocket.Subprotocols(r); len(protocols) == 2 && protocols[0] == "binary" {
+		if value, ok := strings.CutPrefix(protocols[1], "zabbix."); ok {
+			token = value
+		}
+	}
+
+	p, err := remotedesktop.Verify(token, s.secret, now)
 	if err != nil {
 		log.Warningf("rejected web session from %s: %s", client, err)
 		http.Error(w, "invalid token", http.StatusUnauthorized)
@@ -128,7 +137,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	upgrader := websocket.Upgrader{
 		Subprotocols: []string{"binary"},
-		// Access is authorized by the one-time token in the URL, not by cookies, so a
+		// Access is authorized by the one-time token in the handshake, not by cookies, so a
 		// cross-origin page gains nothing from opening the socket.
 		CheckOrigin: func(*http.Request) bool { return true },
 	}

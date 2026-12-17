@@ -1475,6 +1475,16 @@ esac
 [webservice=no])
 AM_CONDITIONAL(WEBSERVICE, test "x$webservice" = "xyes")
 
+AC_ARG_ENABLE(remote-gateway,[  --enable-remote-gateway  Turn on build of Zabbix remote desktop gateway],
+[case "${enableval}" in
+  yes) remotegateway=yes ;;
+  no)  remotegateway=no ;;
+  *) AC_MSG_ERROR([bad value ${enableval} for --enable-remote-gateway]) ;;
+esac
+],
+[remotegateway=no])
+AM_CONDITIONAL(REMOTEGATEWAY, test "x$remotegateway" = "xyes")
+
 AC_ARG_ENABLE(java,[  --enable-java           Turn on build of Zabbix Java gateway],
 [case "${enableval}" in
   yes) java=yes ;;
@@ -1933,7 +1943,7 @@ if test "x$webservice" = "xyes"; then
 	AC_DEFINE(ZBX_BUILD_WEBSERVICE,1,[Define to 1 if Web Service is being built.])
 fi
 
-if test "x$agent2" = "xyes" || test "x$webservice" = "xyes"; then
+if test "x$agent2" = "xyes" || test "x$webservice" = "xyes" || test "x$remotegateway" = "xyes"; then
 	AC_CHECK_PROGS([GO], [go], [no])
 	if test "x$GO" = "xno"; then
 		AC_MSG_ERROR([Unable to find "go" executable in path])
@@ -2087,6 +2097,7 @@ AGENT2_CONFIG_FILE="${sysconfdir}/zabbix_agent2.conf"
 AGENT2_CONFIG_DIR="${sysconfdir}/zabbix_agent2.d"
 AGENT2_PLUGIN_CONFIG_DIR="${AGENT2_CONFIG_DIR}/plugins.d"
 WEBSERVICE_CONFIG_FILE="${sysconfdir}/zabbix_web_service.conf"
+REMOTEGATEWAY_CONFIG_FILE="${sysconfdir}/zabbix_remote_gateway.conf"
 
 EXTERNAL_SCRIPTS_PATH="${datadir}/zabbix/externalscripts"
 ALERT_SCRIPTS_PATH="${datadir}/zabbix/alertscripts"
@@ -2157,6 +2168,7 @@ AC_SUBST(AGENT2_CONFIG_FILE)
 AC_SUBST(AGENT2_CONFIG_DIR)
 AC_SUBST(AGENT2_PLUGIN_CONFIG_DIR)
 AC_SUBST(WEBSERVICE_CONFIG_FILE)
+AC_SUBST(REMOTEGATEWAY_CONFIG_FILE)
 
 AC_SUBST(EXTERNAL_SCRIPTS_PATH)
 AC_SUBST(ALERT_SCRIPTS_PATH)
@@ -2417,6 +2429,8 @@ AGENT2_PLUGIN_CONFIG_DIR=`eval echo "${AGENT2_PLUGIN_CONFIG_DIR}"`
 
 WEBSERVICE_CONFIG_FILE=`eval echo "${WEBSERVICE_CONFIG_FILE}"`
 WEBSERVICE_CONFIG_FILE=`eval echo "${WEBSERVICE_CONFIG_FILE}"`
+REMOTEGATEWAY_CONFIG_FILE=`eval echo "${REMOTEGATEWAY_CONFIG_FILE}"`
+REMOTEGATEWAY_CONFIG_FILE=`eval echo "${REMOTEGATEWAY_CONFIG_FILE}"`
 
 EXTERNAL_SCRIPTS_PATH=`eval echo "${EXTERNAL_SCRIPTS_PATH}"`
 EXTERNAL_SCRIPTS_PATH=`eval echo "${EXTERNAL_SCRIPTS_PATH}"`
@@ -2582,6 +2596,9 @@ echo "
 
 echo "
   Enable web service:    ${webservice}"
+
+echo "
+  Enable remote gateway: ${remotegateway}"
 
 echo "
   Enable Java gateway:   ${java}"

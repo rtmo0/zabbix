@@ -66,6 +66,11 @@ func (p *Plugin) serve(ctx context.Context, host string) (time.Duration, error) 
 	p.connected.Store(true)
 	p.Infof("connected to gateway %s as host %q", p.options.Gateway, host)
 
+	// Cancelling sessionCtx closes the local VNC connections too: a VNC server that stopped reading
+	// would otherwise keep the copies blocked after the yamux streams are closed.
+	sessionCtx, cancelSessions := context.WithCancel(ctx)
+	defer cancelSessions()
+
 	var sessions sync.WaitGroup
 
 	for {
@@ -76,12 +81,12 @@ func (p *Plugin) serve(ctx context.Context, host string) (time.Duration, error) 
 			break
 		}
 
-		sessions.Go(func() { p.handleStream(stream, timeout) })
+		sessions.Go(func() { p.handleStream(sessionCtx, stream, timeout) })
 	}
 
 	p.connected.Store(false)
 
-	// Closing the session closes the connection and all streams, which ends the sessions.
+	cancelSessions()
 	session.Close() //nolint:errcheck,gosec // already closed or closing
 	sessions.Wait()
 
@@ -124,8 +129,12 @@ func handshake(conn net.Conn, host, agentKey string, timeout time.Duration) erro
 }
 
 // handleStream answers a gateway session request and forwards the stream to the local VNC server.
-func (p *Plugin) handleStream(stream net.Conn, timeout time.Duration) {
+// Cancelling ctx closes the stream and the VNC connection, which ends the session.
+func (p *Plugin) handleStream(ctx context.Context, stream net.Conn, timeout time.Duration) {
 	defer stream.Close() //nolint:errcheck // closed by proxy as well
+
+	stopStream := context.AfterFunc(ctx, func() { stream.Close() }) //nolint:errcheck,gosec // ending
+	defer stopStream()
 
 	err := stream.SetDeadline(time.Now().Add(timeout))
 	if err != nil {
@@ -143,7 +152,7 @@ func (p *Plugin) handleStream(stream net.Conn, timeout time.Duration) {
 		return
 	}
 
-	target, err := p.connectTarget(&req, timeout)
+	target, err := p.connectTarget(ctx, &req, timeout)
 	if err != nil {
 		p.Warningf("session %q: %s", req.SessionID, err)
 
@@ -154,6 +163,9 @@ func (p *Plugin) handleStream(stream net.Conn, timeout time.Duration) {
 	}
 
 	defer target.Close() //nolint:errcheck // closed by proxy as well
+
+	stopTarget := context.AfterFunc(ctx, func() { target.Close() }) //nolint:errcheck,gosec // ending
+	defer stopTarget()
 
 	err = remotedesktop.WriteFrame(stream, remotedesktop.Response{Status: remotedesktop.StatusOK})
 	if err != nil {
@@ -178,14 +190,17 @@ func (p *Plugin) handleStream(stream net.Conn, timeout time.Duration) {
 	p.Infof("session %q ended, duration %s", req.SessionID, time.Since(start).Round(time.Second))
 }
 
-func (p *Plugin) connectTarget(req *remotedesktop.SessionRequest, timeout time.Duration) (net.Conn, error) {
+func (p *Plugin) connectTarget(
+	ctx context.Context, req *remotedesktop.SessionRequest, timeout time.Duration,
+) (net.Conn, error) {
 	if req.Target != remotedesktop.TargetVNC {
 		return nil, errs.Errorf("unsupported target %q", req.Target)
 	}
 
 	addr := net.JoinHostPort(targetHost, strconv.Itoa(p.options.TargetPort))
+	dialer := &net.Dialer{Timeout: timeout}
 
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, errs.Wrap(err, "cannot connect to VNC server")
 	}

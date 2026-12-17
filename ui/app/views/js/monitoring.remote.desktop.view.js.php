@@ -113,7 +113,8 @@
 						}
 					}
 					else {
-						console.error(exception);
+						// Transport errors can include the handshake credentials.
+						console.error(message);
 					}
 
 					this.#setStatus(message);
@@ -125,12 +126,8 @@
 			this.#setStatus(<?= json_encode(_('Connecting...')) ?>);
 
 			const view_only = this.#mode === 'view';
-			const ws_url = new URL(url);
-
-			ws_url.hash = '';
-			ws_url.searchParams.set('token', token);
-
-			const rfb = new RFB(this.#screen, ws_url.href, {viewOnly: view_only});
+			const rfb = new RFB(this.#screen, url, {wsProtocols: ['binary', 'zabbix.' + token]});
+			let prompt = null;
 
 			// Reason of the failure of this connection attempt, the "disconnect" event that follows must not hide it.
 			let failure = null;
@@ -154,6 +151,7 @@
 					return;
 				}
 
+				prompt?.close();
 				this.#rfb = null;
 
 				if (failure !== null) {
@@ -176,10 +174,57 @@
 				this.#setStatus(failure);
 			});
 
-			rfb.addEventListener('credentialsrequired', () => {
-				failure = <?= json_encode(_('Remote desktop requested credentials.')) ?>;
-				this.#setStatus(failure);
-				rfb.disconnect();
+			rfb.addEventListener('credentialsrequired', ({detail}) => {
+				if (this.#rfb !== rfb || prompt !== null) {
+					return;
+				}
+
+				if (detail.types.length !== 1 || detail.types[0] !== 'password') {
+					failure = <?= json_encode(_('Unsupported VNC authentication method.')) ?>;
+					rfb.disconnect();
+					return;
+				}
+
+				const dialog = document.createElement('dialog');
+				const form = document.createElement('form');
+				const label = document.createElement('label');
+				const password = document.createElement('input');
+				const submit = document.createElement('button');
+				const cancel = document.createElement('button');
+
+				label.textContent = <?= json_encode(_('VNC password')) ?>;
+				password.type = 'password';
+				password.autocomplete = 'off';
+				password.required = true;
+				label.append(password);
+				submit.type = 'submit';
+				submit.textContent = <?= json_encode(_('Connect')) ?>;
+				cancel.type = 'button';
+				cancel.textContent = <?= json_encode(_('Cancel')) ?>;
+				cancel.addEventListener('click', () => dialog.close());
+				form.addEventListener('submit', (event) => {
+					event.preventDefault();
+					if (this.#rfb === rfb && dialog.open) {
+						rfb.sendCredentials({password: password.value});
+						password.value = '';
+						dialog.close('sent');
+					}
+				});
+				dialog.addEventListener('close', () => {
+					password.value = '';
+					dialog.remove();
+					prompt = null;
+					if (dialog.returnValue !== 'sent' && this.#rfb === rfb) {
+						failure = <?= json_encode(_('Authentication cancelled.')) ?>;
+						rfb.disconnect();
+					}
+				});
+				form.append(label, submit, cancel);
+				dialog.append(form);
+				document.body.append(dialog);
+				prompt = dialog;
+				dialog.showModal();
+				password.focus();
 			});
 
 			rfb.addEventListener('desktopname', (e) => {

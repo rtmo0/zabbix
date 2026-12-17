@@ -22,6 +22,7 @@ import (
 	"crypto/tls"
 	"math/rand/v2"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -49,8 +50,11 @@ type Plugin struct {
 	tlsConfig *tls.Config // nil if the plugin is disabled or misconfigured
 
 	connected atomic.Bool
-	cancel    context.CancelFunc
-	done      chan struct{}
+
+	mu      sync.Mutex // guards the fields below and options, tlsConfig while held
+	holders int        // the scheduler (Start) and StartService
+	cancel  context.CancelFunc
+	done    chan struct{}
 
 	// overridable in tests
 	hostname func() string
@@ -89,8 +93,41 @@ func (p *Plugin) Export(_ string, params []string, _ plugin.ContextProvider) (an
 	return 0, nil
 }
 
-// Start connects to the gateway in the background if the plugin is enabled.
+// StartService configures the plugin from the agent options and keeps the gateway connection up
+// until StopService, whether or not remote.desktop.status is monitored: the scheduler starts a
+// Runner only while it has items.
+func StartService(options *agent.AgentOptions) {
+	impl.Configure(agent.GlobalOptions(options), options.Plugins[pluginName])
+	impl.acquire()
+}
+
+// StopService releases the connection held by StartService and waits for it to close unless the
+// scheduler still holds it.
+func StopService() {
+	impl.release()
+}
+
+// Start is called by the scheduler while the plugin has items.
 func (p *Plugin) Start() {
+	p.acquire()
+}
+
+// Stop is called by the scheduler when the plugin has no items left.
+func (p *Plugin) Stop() {
+	p.release()
+}
+
+// acquire connects to the gateway in the background if the plugin is enabled and nobody holds the
+// connection yet.
+func (p *Plugin) acquire() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.holders++
+	if p.holders > 1 {
+		return
+	}
+
 	if p.options.Enabled == 0 {
 		p.Debugf("plugin is disabled")
 
@@ -115,9 +152,18 @@ func (p *Plugin) Start() {
 	}()
 }
 
-// Stop closes the gateway connection and all sessions and waits for them to end.
-func (p *Plugin) Stop() {
-	if p.cancel == nil {
+// release closes the gateway connection and all sessions and waits for them to end when the last
+// holder releases it.
+func (p *Plugin) release() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.holders == 0 {
+		return
+	}
+
+	p.holders--
+	if p.holders > 0 || p.cancel == nil {
 		return
 	}
 

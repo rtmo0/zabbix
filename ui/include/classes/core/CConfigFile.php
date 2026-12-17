@@ -700,13 +700,13 @@ $ZBX_SERVER_TLS[\'CERTIFICATE_SUBJECT\'] = \''.addcslashes($this->config['ZBX_SE
 		}
 
 		if ($config['gateway_url'] !== '') {
-			if (!preg_match('/^wss?:\/\/[^\s\/?#]+/i', $config['gateway_url'])) {
+			if (!preg_match('/^wss:\/\/[^\s\/?#@]+(?:\/[^\s]*)?$/iD', $config['gateway_url'])) {
 				self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP[\'gateway_url\']',
-					_('a WebSocket URL is expected')
+					_('a secure WebSocket URL (wss://) is expected')
 				));
 			}
 
-			// The token is passed in the query string, so the URL must not have its own query or fragment.
+			// Only a fixed gateway endpoint is allowed.
 			if (strpbrk($config['gateway_url'], '?#') !== false) {
 				self::exception(_s('Incorrect configuration %1$s: %2$s.', '$REMOTE_DESKTOP[\'gateway_url\']',
 					_('query string and fragment are not allowed')

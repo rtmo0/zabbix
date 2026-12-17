@@ -1,0 +1,6 @@
+services:
+  portal:
+    environment:
+      PORTAL_CLICKHOUSE_FILE: /run/secrets/clickhouse.json
+    volumes:
+      - ./state/storage/clickhouse.json:/run/secrets/clickhouse.json:ro

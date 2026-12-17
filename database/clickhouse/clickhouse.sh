@@ -8,6 +8,7 @@ display_help()
 	printf "  %-16s %s\n" "-u|--user" "ClickHouse username"
 	printf "  %-16s %s\n" "-p|--password" "ClickHouse password"
 	if [ "$CH_SCRIPT" = "schema" ]; then
+		printf "  %-16s %s\n" "--print-sql" "Print standalone schema without connecting"
 		printf "  %-16s %s\n" "-t|--ttl" "Housekeeping interval in seconds ($CH_TTL)"
 		printf "  %-16s %s\n" "-P|--partition" "Partitioning schema ($CH_PARTITION)"
 		printf "  %-16s %s\n" "-e|--engine" "Table engine ($CH_ENGINE)"
@@ -52,13 +53,14 @@ if [ $# -eq 0 ]; then
 	display_help
 fi
 
-if ! curl --version > /dev/null 2>&1; then
-	echo "This script requires curl command utility"
-	exit 1
-fi
+CH_PRINT_SQL=0
 
 while [ $# -gt 0 ]; do
 	case $1 in
+	--print-sql)
+		[ "$CH_SCRIPT" = "schema" ] || display_help
+		CH_PRINT_SQL=1
+		;;
 	-s|--server)
 		shift
 		CH_URL=$1
@@ -126,6 +128,16 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
+if [ "$CH_PRINT_SQL" = 1 ]; then
+	if [ -n "$CH_CLUSTER" ]; then
+		echo "--print-sql only supports standalone tables" >&2
+		exit 1
+	fi
+elif ! curl --version > /dev/null 2>&1; then
+	echo "This script requires curl command utility"
+	exit 1
+fi
+
 if [ -z "$CH_PARTITION" ]; then
 	echo "Partitioning schema cannot be empty"
 	exit 1
@@ -172,6 +184,14 @@ fi
 ch_query()
 {
 	local out
+
+	if [ "$CH_PRINT_SQL" = 1 ]; then
+		while IFS= read -r line; do
+			printf '%s\n' "$line"
+		done
+		printf ';\n'
+		return
+	fi
 
 	if ! out=$(curl -sS "${CH_CURL_OPTS[@]}" -w '\n%{http_code}' "$CH_URL" --data-binary @-); then
 		return 1

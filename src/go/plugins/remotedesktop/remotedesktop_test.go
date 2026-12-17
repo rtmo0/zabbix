@@ -256,6 +256,41 @@ func TestUntrustedGateway(t *testing.T) {
 	}
 }
 
+func TestStopWithBlockedVNC(t *testing.T) {
+	cert := newTestCert(t)
+	gw := newFakeGateway(t, cert)
+	release := make(chan struct{})
+	defer close(release)
+	vnc := newFakeVNC(t, func(net.Conn) { <-release })
+	p := newTestPlugin(t, gw.addr(), cert.certFile, vnc.port())
+	p.acquire() // service starts without an item
+	s := gw.nextSession(t)
+	p.Start()
+	p.Stop() // removing the item must not close the service
+	stream, resp := openSession(t, s, remotedesktop.TargetVNC)
+	if resp.Status != remotedesktop.StatusOK {
+		t.Fatal("service lost its connection")
+	}
+	defer stream.Close()
+	if err := stream.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var timeout net.Error
+	if _, err := stream.Write(make([]byte, 16<<20)); !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("expected backpressure, got %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		p.release()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(waitTimeout):
+		t.Fatal("stop blocked by VNC")
+	}
+}
+
 func TestSessionProxy(t *testing.T) {
 	t.Parallel()
 
@@ -415,7 +450,11 @@ func TestValidate(t *testing.T) {
 		"with CA":          {conf: "Enabled=1\nGateway=gw:10060\nTLSCAFile=" + cert.certFile + "\n" + key},
 		"no gateway":       {conf: "Enabled=1\n" + key, err: "Gateway must be set"},
 		"no port":          {conf: "Enabled=1\nGateway=gw\n" + key, err: "expected <host>:<port>"},
-		"no host":          {conf: "Enabled=1\nGateway=:10060\n" + key, err: "expected <host>:<port>"},
+		":10060":           {conf: "Enabled=1\nGateway=:10060\n" + key, err: "expected <host>:<port>"},
+		"gw:":              {conf: "Enabled=1\nGateway=gw:\n" + key, err: "expected <host>:<port>"},
+		"gw:0":             {conf: "Enabled=1\nGateway=gw:0\n" + key, err: "expected <host>:<port>"},
+		"gw:65536":         {conf: "Enabled=1\nGateway=gw:65536\n" + key, err: "expected <host>:<port>"},
+		"gw:abc":           {conf: "Enabled=1\nGateway=gw:abc\n" + key, err: "expected <host>:<port>"},
 		"short key":        {conf: "Enabled=1\nGateway=gw:10060\nAgentKey=short\n", err: "at least 16"},
 		"missing CA":       {conf: "Enabled=1\nGateway=gw:10060\nTLSCAFile=/nonexistent\n" + key, err: "TLSCAFile"},
 		"CA without certs": {conf: "Enabled=1\nGateway=gw:10060\nTLSCAFile=" + cert.keyFile + "\n" + key, err: "no certificates"},

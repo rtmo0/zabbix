@@ -47,6 +47,11 @@ GO_SUBDIRS = \
 	go
 endif
 
+if REMOTEGATEWAY
+GO_SUBDIRS = \
+	go
+endif
+
 if SERVER
 SERVER_SUBDIRS = \
 	zabbix_server \

@@ -62,7 +62,7 @@ func startGateway(t *testing.T, cert *testCert, agentAddr, webAddr string) *real
 		ListenWeb:    webAddr,
 		TLSCertFile:  cert.certFile,
 		TLSKeyFile:   cert.keyFile,
-		AgentKey:     testAgentKey,
+		AgentKey:     []string{testHost + ":" + testAgentKey},
 		TokenSecret:  testSecret,
 		MaxSessions:  10,
 		LogType:      "console",
@@ -148,7 +148,9 @@ func (g *realGateway) dial(t *testing.T, mode string) *websocket.Conn {
 		t.Fatal(err)
 	}
 
-	ws, resp, err := websocket.DefaultDialer.Dial("ws://"+g.webAddr+"/ws?token="+tok, nil)
+	dialer := *websocket.DefaultDialer
+	dialer.Subprotocols = []string{"binary", "zabbix." + tok}
+	ws, resp, err := dialer.Dial("ws://"+g.webAddr+"/ws", nil)
 	if err != nil {
 		status := 0
 		if resp != nil {
@@ -265,10 +267,18 @@ func TestIntegrationControl(t *testing.T) {
 }
 
 func TestIntegrationView(t *testing.T) {
+	t.Run("None", func(t *testing.T) { checkView(t, []byte{1}) })
+	t.Run("VNCAuth", func(t *testing.T) {
+		// Security type 2 followed by the 16-byte challenge response.
+		checkView(t, append([]byte{2}, bytes.Repeat([]byte{0xab}, 16)...))
+	})
+}
+
+func checkView(t *testing.T, auth []byte) {
 	t.Parallel()
 
 	// What the VNC server must receive: input removed, ClientInit forced to shared.
-	want := bytes.Join([][]byte{rfbV38, {1}, {1}, msgFBUR, msgFBUR}, nil)
+	want := bytes.Join([][]byte{rfbV38, auth, {1}, msgFBUR, msgFBUR}, nil)
 	received := make(chan []byte, 1)
 
 	cert := newTestCert(t)
@@ -293,10 +303,10 @@ func TestIntegrationView(t *testing.T) {
 		t.Fatalf("server version %q", got)
 	}
 
-	// version, security None, exclusive ClientInit, then input mixed with update requests and
+	// version, security response, exclusive ClientInit, then input mixed with update requests and
 	// split across messages
 	writeWS(t, ws,
-		rfbV38, []byte{1}, []byte{0},
+		rfbV38, auth, []byte{0},
 		msgKey, append(append([]byte{}, msgPtr...), msgFBUR...),
 		msgCut[:5], append(append([]byte{}, msgCut[5:]...), msgKey[:3]...), msgKey[3:],
 		msgFBUR,

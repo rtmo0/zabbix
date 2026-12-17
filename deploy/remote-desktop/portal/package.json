@@ -1,0 +1,17 @@
+{
+  "name": "zabbix-remote-portal",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit --strict --skipLibCheck --target es2022 --moduleResolution bundler --module esnext --jsx react-jsx app.tsx && esbuild app.tsx --jsx=automatic --bundle --minify --outfile=dist/app.js"
+  },
+  "dependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

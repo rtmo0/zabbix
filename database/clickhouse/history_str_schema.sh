@@ -4,7 +4,7 @@ DIR="$(dirname "$0")"
 CH_SCRIPT=schema
 . "$DIR/clickhouse.sh"
 
-cat << EOF | curl "${CH_CURL_OPTS[@]}" "$CH_URL" --data-binary @-
+ch_query << EOF || exit 1
 CREATE TABLE $CH_DB.history_str$CH_LOCAL_SUFFIX$CH_ON_CLUSTER
 (
 	itemid UInt64,

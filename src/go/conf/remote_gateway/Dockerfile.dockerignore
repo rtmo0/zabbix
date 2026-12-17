@@ -1,0 +1,8 @@
+**
+!src/go/
+!src/go/**
+src/go/bin/
+src/go/conf/
+**/*.key
+**/*.pem
+**/.env*
