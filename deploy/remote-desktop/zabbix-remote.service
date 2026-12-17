@@ -1,0 +1,16 @@
+[Unit]
+Description=Zabbix Agent 2 for the current desktop
+PartOf=graphical-session.target
+Requires=zabbix-vnc.service
+After=zabbix-vnc.service
+ConditionEnvironment=XDG_SESSION_TYPE=x11
+
+[Service]
+WorkingDirectory=%h/.local/share/zabbix-remote
+ExecStart=%h/.local/share/zabbix-remote/zabbix_agent2 -f -c %h/.local/share/zabbix-remote/agent.conf
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

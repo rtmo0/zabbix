@@ -1,0 +1,11 @@
+services:
+  portal:
+    environment:
+      PORTAL_DB_FILE: /run/secrets/portal-db.json
+    volumes:
+      - type: bind
+        source: ./state/portal-db.json
+        target: /run/secrets/portal-db.json
+        read_only: true
+        bind:
+          create_host_path: false

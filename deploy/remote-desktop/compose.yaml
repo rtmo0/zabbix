@@ -1,0 +1,39 @@
+name: zabbix-remote
+x-service: &service
+  restart: unless-stopped
+  user: "${RD_UID:?run prepare.py}:${RD_GID:?run prepare.py}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+services:
+  gateway:
+    <<: *service
+    image: zabbix-remote-gateway:local
+    build:
+      context: ../..
+      dockerfile: src/go/conf/remote_gateway/Dockerfile
+    volumes:
+      - ./state/gateway:/etc/zabbix:ro
+    ports:
+      - "10060:10060"
+    healthcheck:
+      test: ["CMD", "/usr/sbin/zabbix_remote_gateway", "-T", "-c", "/etc/zabbix/zabbix_remote_gateway.conf"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+  proxy:
+    <<: *service
+    image: nginx:alpine
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    depends_on:
+      gateway:
+        condition: service_healthy
+    tmpfs:
+      - /tmp:mode=1777
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./state/web:/etc/rd-tls:ro
+    ports:
+      - "8443:8443"

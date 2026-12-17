@@ -42,6 +42,7 @@
  * @param {bool}   options['allowed_ui_problems']     Whether user has access to problems page.
  * @param {bool}   options['allowed_ui_hosts']        Whether user has access to monitoring hosts pages.
  * @param {bool}   options['allowed_ui_conf_hosts']   Whether user has access to configuration hosts page.
+ * @param {array}  options['remote_desktop_modes']    (optional) Allowed remote desktop modes: 'view', 'control'.
  * @param {Node}   trigger_element                    UI element which triggered opening of overlay dialogue.
  *
  * @return array
@@ -51,6 +52,34 @@ function getMenuPopupHost(options, trigger_element) {
 	const items = [];
 	const configuration = [];
 	let url;
+	let remote_desktop = null;
+
+	// remote desktop
+	if ('remote_desktop_modes' in options) {
+		const remote_desktop_items = [];
+		const mode_labels = {view: t('View'), control: t('Control')};
+
+		for (const mode of ['view', 'control']) {
+			if (options.remote_desktop_modes.includes(mode)) {
+				url = new Curl('zabbix.php');
+				url.setArgument('action', 'remote.desktop.view');
+				url.setArgument('hostid', options.hostid);
+				url.setArgument('mode', mode);
+
+				remote_desktop_items.push({
+					label: mode_labels[mode],
+					url: url.getUrl()
+				});
+			}
+		}
+
+		if (remote_desktop_items.length) {
+			remote_desktop = {
+				label: t('Remote desktop'),
+				items: remote_desktop_items
+			};
+		}
+	}
 
 	// go to section
 	if (options.hasGoTo) {
@@ -150,6 +179,10 @@ function getMenuPopupHost(options, trigger_element) {
 				label: t('Inventory'),
 				url: url.getUrl()
 			});
+		}
+
+		if (remote_desktop !== null) {
+			items.push(remote_desktop);
 		}
 
 		if (items.length) {
@@ -254,6 +287,12 @@ function getMenuPopupHost(options, trigger_element) {
 				items: configuration
 			});
 		}
+	}
+	else if (remote_desktop !== null) {
+		sections.push({
+			label: t('View'),
+			items: [remote_desktop]
+		});
 	}
 
 	// urls

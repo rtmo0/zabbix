@@ -1,0 +1,12 @@
+[Unit]
+Description=Share the current X11 desktop with local confirmation
+PartOf=graphical-session.target zabbix-remote.service
+After=graphical-session-pre.target
+ConditionEnvironment=XDG_SESSION_TYPE=x11
+
+[Service]
+WorkingDirectory=%h/.local/share/zabbix-remote
+ExecStart=/usr/bin/x11vnc -norc -display ${DISPLAY} -localhost -no6 -rfbport 5900 -rfbauth passwd -accept popup:20 -forever -shared -noremote
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=5

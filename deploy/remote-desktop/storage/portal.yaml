@@ -1,0 +1,12 @@
+services:
+  portal:
+    environment:
+      PORTAL_DB_FILE: /run/secrets/portal-db.json
+    networks: [default, storage]
+    volumes:
+      - ./state/storage/portal-db.json:/run/secrets/portal-db.json:ro
+      - ./state/storage/pg/server.crt:/run/secrets/postgres.crt:ro
+networks:
+  storage:
+    external: true
+    name: zabbix-storage-backend

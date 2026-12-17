@@ -141,3 +141,15 @@ $ZBX_SERVER_TLS['CERTIFICATE_SUBJECT'] = '';
 // Uncomment to set the desired default values for all global APM data source configuration providers.
 //$APM_CA_LOCATION = '';
 //$APM_CA_FILE = '';
+
+// Remote desktop (VNC) access to hosts through the Zabbix remote desktop gateway.
+// The feature is disabled if 'gateway_url' is empty.
+// 'gateway_url'  - Secure WebSocket URL of the gateway (wss://).
+// 'token_secret' - Shared secret for signing access tokens, must match the gateway configuration.
+//                  Required if 'gateway_url' is set.
+// 'token_ttl'    - Access token lifetime in seconds. Default: 60.
+//$REMOTE_DESKTOP = [
+//	'gateway_url' => 'wss://<host>/rdgw/ws',
+//	'token_secret' => '',
+//	'token_ttl' => 60
+//];

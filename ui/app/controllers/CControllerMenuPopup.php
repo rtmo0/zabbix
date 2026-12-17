@@ -124,6 +124,9 @@ class CControllerMenuPopup extends CController {
 	 * @param string $data['urls']['label']
 	 * @param string $data['urls']['url']
 	 *
+	 * Returns 'remote_desktop_modes' with the list of allowed CRemoteDesktopHelper::MODE_* values, if remote desktop
+	 * is enabled, the host is a computer and the user is allowed to use at least one mode.
+	 *
 	 * @return mixed
 	 */
 	private static function getMenuDataHost(array $data) {
@@ -235,6 +238,22 @@ class CControllerMenuPopup extends CController {
 			if (array_key_exists('tags', $data)) {
 				$menu_data['tags'] = $data['tags'];
 				$menu_data['evaltype'] = $data['evaltype'];
+			}
+
+			if (CRemoteDesktopHelper::isEnabled()) {
+				$db_rd_hosts = API::Host()->get([
+					'output' => ['hostid'],
+					'selectTags' => ['tag', 'value'],
+					'hostids' => $db_host['hostid']
+				]);
+
+				$remote_desktop_modes = $db_rd_hosts
+					? CRemoteDesktopHelper::getAllowedModes($db_rd_hosts[0])
+					: [];
+
+				if ($remote_desktop_modes) {
+					$menu_data['remote_desktop_modes'] = $remote_desktop_modes;
+				}
 			}
 
 			return $menu_data;

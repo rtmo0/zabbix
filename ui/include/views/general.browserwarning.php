@@ -31,11 +31,12 @@
 		<link rel="apple-touch-icon-precomposed" sizes="120x120" href="assets/img/apple-touch-icon-120x120-precomposed.png">
 		<link rel="apple-touch-icon-precomposed" sizes="152x152" href="assets/img/apple-touch-icon-152x152-precomposed.png">
 		<link rel="apple-touch-icon-precomposed" sizes="180x180" href="assets/img/apple-touch-icon-180x180-precomposed.png">
-		<link rel="icon" sizes="192x192" href="assets/img/touch-icon-192x192.png">
+		<link rel="icon" type="image/svg+xml" sizes="any" href="assets/img/studio-mark.svg">
 		<meta name="msapplication-TileImage" content="assets/img/ms-tile-144x144.png">
 		<meta name="msapplication-TileColor" content="#d40000">
 		<meta name="msapplication-config" content="none"/>
 		<link rel="stylesheet" type="text/css" href="assets/styles/<?= ZBX_DEFAULT_THEME ?>.css" />
+		<link rel="stylesheet" type="text/css" href="assets/styles/brand.css" />
 	</head>
 	<body>
 		<div class="<?= ZBX_STYLE_LAYOUT_WRAPPER ?>">

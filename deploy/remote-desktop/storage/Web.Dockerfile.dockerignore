@@ -1,0 +1,9 @@
+**
+!ui/**
+!deploy/remote-desktop/storage/web.*
+ui/tests/
+ui/conf/zabbix.conf.php
+ui/conf/certs/
+**/*.key
+**/.env*
+**/node_modules/

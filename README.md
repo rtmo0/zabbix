@@ -1,25 +1,113 @@
-![Zabbix logo](misc/images/docs/zabbix_logo.svg?raw=true)
+![Zabbix](misc/images/docs/zabbix_logo.svg?raw=true)
 
-An enterprise-class, open-source distributed monitoring solution that’s designed to monitor the performance and availability of network devices, servers, services, and other IT resources.
-Zabbix is a flexible solution that can monitor anything from a simple, standalone application to a large-scale environment, with features including:
+# Zabbix — мониторинг и удалённый доступ к компьютерам
 
-- **Resource discovery:** Discover network entities, server resources, and onboard/offboard devices. Use out-of-the-box integrations (templates) to monitor anything form a low-level device to a SAAS service.
-- **Metric acquisition:** Use an agent or agent-less approach for metric acquisition from any source – devices, sensors, operating systems, virtualization platforms, container platforms like Docker, Kubernetes, cloud infrastructures, databases, webpages, Java ecosystems, application servers, API endpoints, business applications, and many more.
-- **Root cause analysis and problem detection:** Count on high-performance, real-time problem detection that correlates both existing and incoming problems and performs root cause analyses.
-- **Incidents, alerts, and notifications:** Receive an alert when an issue is triggered (proactively or post-mortem) in the ecosystem. Use multiple messaging channels (including Slack, JIRA, Microsoft Teams, email or text messages) to get notified about the different types of events occurring in your environment.
-- **“Single pane of glass” overview:** Visualize collected data and monitoring events in graphs, lists, geomaps, and network topology maps.
-- **Multitenancy and distributed monitoring:** Enjoy the convenience of one monitoring solution for multiple data centers, departments, and organizations, and monitor remote locations behind firewalls with remote command execution capability.
-- **Unparalleled flexibility:** Adapt Zabbix to your needs and utilize built-in functionalities, including the ability to stream metrics and events over HTTP, reporting, auditing, security, service SLA calculations, and many more.
+Zabbix собирает данные о состоянии серверов, рабочих станций, сетевого оборудования и приложений.
+В веб-интерфейсе можно отслеживать метрики, разбирать причины сбоев, настраивать оповещения
+и смотреть историю изменений. В этой ветке из меню компьютера можно также открыть текущий
+рабочий стол пользователя и с его согласия помочь ему прямо в браузере.
 
-## Get started
+## Возможности проекта
 
-- [Get Zabbix](https://www.zabbix.com/download)
-- [Installation manual](https://www.zabbix.com/documentation/current/en/manual/installation)
+- **Мониторинг.** Сбор метрик через агенты, SNMP, HTTP и другие источники. Поддерживаются
+  распределённые установки с прокси, автоматическое обнаружение и шаблоны.
+- **Диагностика.** Триггеры, события, корреляция проблем, графики, карты и панели мониторинга.
+- **Оповещения и автоматизация.** Уведомления, действия по событиям, интеграции и JSON-RPC API.
+- **Управление доступом.** Группы пользователей, роли, права на хосты и аудит действий.
+- **Удалённый рабочий стол.** Просмотр экрана или совместное управление клавиатурой и мышью.
+  Используется VNC через браузерный клиент noVNC. RDP в этой версии не реализован.
 
-## Documentation
+## Как работает удалённый доступ
 
-Zabbix documentation is available at [zabbix.com/documentation](https://www.zabbix.com/documentation/current/en/)
+1. Администратор отмечает компьютер тегом `device=computer` и назначает права на хост и действия роли.
+2. Agent 2 с включённым плагином RemoteDesktop устанавливает исходящее TLS-соединение со шлюзом.
+   У каждого компьютера свой ключ. Публиковать VNC в сети не требуется.
+3. Оператор выбирает просмотр или управление. Zabbix проверяет права, записывает запрос в аудит
+   и выдаёт короткоживущий одноразовый токен.
+4. Браузер подключается по WSS. Шлюз на Go передаёт поток агенту и блокирует ввод в режиме просмотра.
+   В комплекте для Linux/X11 пользователь компьютера подтверждает каждый сеанс.
 
-## License
+```text
+Браузер ── HTTPS ──► Zabbix UI (PHP) ── права, аудит, токен
+   │
+   └── WSS ──► nginx ──► шлюз (Go) ◄── TLS ── Agent 2 ──► VNC на 127.0.0.1
+```
 
-Zabbix is distributed under [AGPL-3.0-only](COPYING)
+## Новый портал на Go и React
+
+В отдельном [портале](deploy/remote-desktop/README.md#go-portal) можно войти с учётной записью
+Zabbix и работать в разделах, которые разрешены вашей роли.
+
+- **Хосты** показывают состояние мониторинга, обслуживание и доступность агентов и интерфейсов.
+- **Метрики** показывают последние числовые значения и время их получения для выбранного хоста.
+- **Проблемы** показывают открытые проблемы, их важность, подтверждение и подавление.
+- **События** показывают срабатывания и восстановления триггеров за час, сутки или неделю.
+- **Компьютеры** позволяют открыть текущий рабочий стол. Подключиться можно и через меню хоста
+  в основном веб-интерфейсе.
+
+[Сервер портала на Go](src/go/cmd/zabbix_portal/) управляет сеансом, проверяет права перед
+подключением и подписывает токены. [Интерфейс на React и TypeScript](deploy/remote-desktop/portal/)
+загружается с того же сервера. По умолчанию данные поступают через JSON-RPC API Zabbix.
+Для MySQL и PostgreSQL доступен экспериментальный режим [прямого чтения из Go](deploy/remote-desktop/database/README.md).
+В обоих режимах проверку учётной записи и роли пока выполняет PHP API из этой ветки.
+Настройки мониторинга и администрирование остаются в основном интерфейсе.
+
+## Целевая архитектура хранения данных
+
+Для новой тестовой установки подготовлен [комплект Docker Compose](deploy/remote-desktop/storage/README.md).
+Команда `make app-pg` в `deploy/remote-desktop` после `make storage-init` запускает сервер,
+агент, [веб-интерфейс](http://127.0.0.1:18080/) и PostgreSQL. Для хранения истории
+в ClickHouse выберите `make app-ch`. Действующая БД автоматически не переключается.
+
+- **PostgreSQL** — основная БД для пользователей, ролей, прав, хостов, конфигурации и состояния мониторинга.
+  В базовой установке здесь же хранится история метрик.
+- **ClickHouse** — опциональное хранилище истории метрик, журналов и телеметрии для аналитики
+  при больших объёмах данных. Включение ClickHouse не должно быть обязательным для запуска системы.
+
+В режиме ClickHouse сервер Zabbix использует `HistoryProvider` и `TelemetryProvider`.
+Go-портал проверяет доступ к метрикам в PostgreSQL, а затем запрашивает в ClickHouse
+последние числовые значения только для разрешённых элементов. Интерфейс показывает источник
+данных. При ошибке чтения история из другой базы автоматически не подставляется.
+На Colima проверены запуск обеих баз с пустыми томами и чтение через драйверы Go-портала.
+На стенде с ClickHouse проверен сбор метрик классического агента через сервер Zabbix.
+Время работы системы отображается в разделе Monitoring → Latest data.
+
+## Быстрый старт
+
+Для существующей установки Zabbix с кодом этой ветки подготовьте DNS-имя шлюза и сертификат TLS.
+На сервере с Docker Compose, Make, Python и OpenSSL выполните от обычного пользователя
+
+```sh
+cd deploy/remote-desktop
+python3 prepare.py init rd.example.org office-pc-01 --cert /path/fullchain.pem --key /path/privkey.pem
+make up
+make agent
+```
+
+Затем подключите сгенерированный файл настроек к PHP и передайте на компьютер клиентский комплект.
+[Пошаговая установка и проверка](deploy/remote-desktop/README.md) описывает эти действия,
+добавление компьютеров, отключение доступа и обновление ключей.
+
+**Статус функции — экспериментальный.** Compose поднимает шлюз и nginx для действующего Zabbix.
+Установщик графического сеанса рассчитан на Linux/X11 с systemd. Для других систем
+см. [ручную настройку VNC](src/go/conf/remote_gateway/README.md).
+Перед эксплуатацией проверьте весь маршрут на тестовом компьютере.
+
+## Структура репозитория
+
+| Каталог | Назначение |
+|---|---|
+| [src/zabbix_server](src/zabbix_server/) и [src/zabbix_proxy](src/zabbix_proxy/) | Сервер мониторинга и прокси на C |
+| [src/go](src/go/) | Agent 2, плагины, веб-служба и шлюз удалённого доступа |
+| [ui](ui/) | Веб-приложение на PHP и JavaScript, API и браузерный клиент |
+| [templates](templates/) | Шаблоны мониторинга |
+| [deploy/remote-desktop](deploy/remote-desktop/) | Compose, сборка клиентского комплекта и установка |
+| [tests](tests/) и [ui/tests](ui/tests/) | Тесты сервера и веб-приложения |
+
+## Документация и лицензия
+
+- [Документация Zabbix](https://www.zabbix.com/documentation/current/ru/manual)
+- [Установка базовой системы](https://www.zabbix.com/documentation/current/ru/manual/installation)
+- [Официальные дистрибутивы Zabbix](https://www.zabbix.com/download)
+
+Проект распространяется по лицензии [AGPL-3.0-only](COPYING).

@@ -1,0 +1,24 @@
+services:
+  portal:
+    image: zabbix-portal:local
+    build:
+      context: ../..
+      dockerfile: deploy/remote-desktop/Portal.Dockerfile
+    environment:
+      PORTAL_ORIGIN: "${PORTAL_ORIGIN:?set public HTTPS origin}"
+      ZABBIX_API: "${ZABBIX_API:?set Zabbix API HTTPS endpoint}"
+    user: "${RD_UID}:${RD_GID}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    volumes:
+      - ./state/portal-token:/run/secrets/portal-token:ro
+    logging:
+      driver: local
+  proxy:
+    depends_on:
+      portal:
+        condition: service_started
+    volumes:
+      - ./portal.conf:/etc/nginx/portal/routes.conf:ro

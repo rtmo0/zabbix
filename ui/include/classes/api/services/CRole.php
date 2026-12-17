@@ -1296,10 +1296,14 @@ class CRole extends CApiService {
 				$action_rule_status = $old_actions_rules[$action_element]['status'];
 			}
 			else {
-				$action_rule_status = $old_rules['actions.default_access'];
+				$action_rule_status = CRoleHelper::getActionDefaultStatus($action_rule_name,
+					$old_rules['actions.default_access']
+				);
 			}
 
-			if ($action_rule_status != $new_rules['actions.default_access']) {
+			// Store only the rules that differ from what is assumed when the rule is absent.
+			if ($action_rule_status != CRoleHelper::getActionDefaultStatus($action_rule_name,
+					$new_rules['actions.default_access'])) {
 				$compiled_rules[] = [
 					'name' => $action_rule_name,
 					'type' => self::RULE_TYPE_INT32,
@@ -1703,7 +1707,12 @@ class CRole extends CApiService {
 		$result = [];
 
 		if (in_array('actions', $output, true)) {
-			$actions = array_fill_keys(CRoleHelper::getActionsByUserType($type), $actions_default_access);
+			$actions = [];
+
+			foreach (CRoleHelper::getActionsByUserType($type) as $action) {
+				$actions[$action] = CRoleHelper::getActionDefaultStatus($action, $actions_default_access);
+			}
+
 			$actions = array_intersect_key($rules, $actions) + $actions;
 
 			$result['actions'] = [];

@@ -88,6 +88,8 @@ class CRoleHelper {
 	public const ACTIONS_EDIT_OWN_MEDIA = 'actions.edit_own_media';
 	public const ACTIONS_EDIT_USER_MEDIA = 'actions.edit_user_media';
 	public const ACTIONS_SELECT_SERVER_FOR_MONITORING = 'actions.select_server_for_monitoring';
+	public const ACTIONS_REMOTE_DESKTOP_VIEW = 'actions.remote_desktop_view';
+	public const ACTIONS_REMOTE_DESKTOP_CONTROL = 'actions.remote_desktop_control';
 
 	public const DEVICES_ACCESS = 'devices.access';
 	public const DEVICES_ACTIONS_MANAGE_OWN = 'devices.actions.manage_own';
@@ -350,7 +352,7 @@ class CRoleHelper {
 		}
 
 		$rules = array_merge($rules, [self::ACTIONS_INVOKE_EXECUTE_NOW, self::ACTIONS_CHANGE_PROBLEM_RANKING,
-			self::ACTIONS_EDIT_OWN_MEDIA
+			self::ACTIONS_EDIT_OWN_MEDIA, self::ACTIONS_REMOTE_DESKTOP_VIEW, self::ACTIONS_REMOTE_DESKTOP_CONTROL
 		]);
 
 		if ($user_type === USER_TYPE_SUPER_ADMIN) {
@@ -358,6 +360,31 @@ class CRoleHelper {
 		}
 
 		return $rules;
+	}
+
+	/**
+	 * Gets actions rules that do not follow "actions.default_access": they are denied unless explicitly allowed in
+	 * the role.
+	 *
+	 * @return array  Returns the array of rule names.
+	 */
+	public static function getOptInActions(): array {
+		return [self::ACTIONS_REMOTE_DESKTOP_VIEW, self::ACTIONS_REMOTE_DESKTOP_CONTROL];
+	}
+
+	/**
+	 * Gets the status of an actions rule that is not stored in the role.
+	 *
+	 * @param string     $rule_name       Name of the actions rule.
+	 * @param int|string $default_access  Value of "actions.default_access" of the role.
+	 *
+	 * @return int|string  Returns ZBX_ROLE_RULE_DISABLED (as string, like rule values read from the database) for
+	 *                     opt-in rules, $default_access - otherwise.
+	 */
+	public static function getActionDefaultStatus(string $rule_name, int|string $default_access): int|string {
+		return in_array($rule_name, self::getOptInActions(), true)
+			? (string) ZBX_ROLE_RULE_DISABLED
+			: $default_access;
 	}
 
 	public static function getDeviceActionsByUserType(int $user_type): array {
@@ -622,6 +649,11 @@ class CRoleHelper {
 				self::ACTIONS_SELECT_SERVER_FOR_MONITORING => _('Select "Server" for monitoring and discovery')
 			];
 		}
+
+		$labels += [
+			self::ACTIONS_REMOTE_DESKTOP_VIEW => _('View remote desktop'),
+			self::ACTIONS_REMOTE_DESKTOP_CONTROL => _('Control remote desktop')
+		];
 
 		return $labels;
 	}

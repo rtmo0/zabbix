@@ -33,6 +33,40 @@ static int	DBpatch_8010000(void)
 	return SUCCEED;
 }
 
+static int	DBpatch_8010001(void)
+{
+	zbx_db_result_t	result;
+	zbx_db_row_t	row;
+	zbx_db_insert_t	db_insert;
+	int		ret;
+
+	if (0 == (DBget_program_type() & ZBX_PROGRAM_TYPE_SERVER))
+		return SUCCEED;
+
+	/* remote desktop rules are denied unless stored, allow them for the readonly (super admin) role */
+	zbx_db_insert_prepare(&db_insert, "role_rule", "role_ruleid", "roleid", "type", "name", "value_int",
+			(char *)NULL);
+
+	result = zbx_db_select("select roleid from role where readonly=1");
+
+	while (NULL != (row = zbx_db_fetch(result)))
+	{
+		zbx_uint64_t	roleid;
+
+		ZBX_STR2UINT64(roleid, row[0]);
+
+		zbx_db_insert_add_values(&db_insert, __UINT64_C(0), roleid, 0, "actions.remote_desktop_view", 1);
+		zbx_db_insert_add_values(&db_insert, __UINT64_C(0), roleid, 0, "actions.remote_desktop_control", 1);
+	}
+	zbx_db_free_result(result);
+
+	zbx_db_insert_autoincrement(&db_insert, "role_ruleid");
+	ret = zbx_db_insert_execute(&db_insert);
+	zbx_db_insert_clean(&db_insert);
+
+	return ret;
+}
+
 #endif
 
 DBPATCH_START(8010)
@@ -40,6 +74,7 @@ DBPATCH_START(8010)
 /* version, duplicates flag, mandatory flag */
 
 DBPATCH_ADD(8010000, 0, 1)
+DBPATCH_ADD(8010001, 0, 0)
 
 DBPATCH_END()
 

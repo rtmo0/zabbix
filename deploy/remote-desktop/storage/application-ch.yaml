@@ -1,0 +1,10 @@
+services:
+  server:
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    volumes:
+      - ../state/storage/clickhouse.conf:/bootstrap/clickhouse.conf:ro
+  web:
+    volumes:
+      - ../state/storage/clickhouse.php:/bootstrap/clickhouse.php:ro
