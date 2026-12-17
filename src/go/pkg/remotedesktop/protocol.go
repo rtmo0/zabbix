@@ -48,6 +48,8 @@ const (
 	MaxFrameSize = 64 * 1024
 	// TargetVNC is the session target for the local VNC server.
 	TargetVNC = "vnc"
+	// MinAgentKeyLength is the minimum length of the shared agent key.
+	MinAgentKeyLength = 16
 
 	// StatusOK and StatusError are values of Response.Status.
 	StatusOK    = "ok"

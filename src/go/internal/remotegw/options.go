@@ -17,13 +17,11 @@
 package remotegw
 
 import (
+	"golang.zabbix.com/agent2/pkg/remotedesktop"
 	"golang.zabbix.com/sdk/errs"
 )
 
-const (
-	minTokenSecretLen = 32
-	minAgentKeyLen    = 16
-)
+const minTokenSecretLen = 32
 
 // Options is the zabbix_remote_gateway configuration file.
 type Options struct {
@@ -51,8 +49,8 @@ func (o *Options) Validate() error {
 		return errs.New("ListenWeb must not be empty")
 	case o.TLSCertFile == "" || o.TLSKeyFile == "":
 		return errs.New("TLSCertFile and TLSKeyFile are mandatory")
-	case len(o.AgentKey) < minAgentKeyLen:
-		return errs.Errorf("AgentKey must be at least %d characters long", minAgentKeyLen)
+	case len(o.AgentKey) < remotedesktop.MinAgentKeyLength:
+		return errs.Errorf("AgentKey must be at least %d characters long", remotedesktop.MinAgentKeyLength)
 	case len(o.TokenSecret) < minTokenSecretLen:
 		return errs.Errorf("TokenSecret must be at least %d characters long", minTokenSecretLen)
 	}
