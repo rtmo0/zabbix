@@ -37,6 +37,9 @@ type EnrollPayload struct {
 	Username string `json:"username"`
 	Exp      int64  `json:"exp"`
 	Nonce    string `json:"nonce"`
+	// Replace allows the token to take over a host that already has an enrolled device,
+	// revoking the key of that device.
+	Replace bool `json:"replace,omitempty"`
 }
 
 // SignEnroll builds an enrollment token, same layout as Sign but with a separate MAC context.

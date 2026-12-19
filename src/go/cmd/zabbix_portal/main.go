@@ -181,8 +181,9 @@ func (p *portal) authenticated(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		HostID string
-		Mode   string
+		HostID  string
+		Mode    string
+		Replace bool
 	}
 	connect := r.URL.Path == "/api/connect"
 	enroll := r.URL.Path == "/api/mobile/enroll"
@@ -222,7 +223,7 @@ func (p *portal) authenticated(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if enroll {
-		p.enroll(w, user, hosts[0])
+		p.enroll(w, user, hosts[0], in.Replace)
 		return
 	}
 	token, err := rd.Sign(&rd.TokenPayload{HostID: in.HostID, Host: hosts[0].Host, UserID: user.ID, Username: user.Username, Mode: in.Mode, Exp: time.Now().Add(30 * time.Second).Unix(), Nonce: random()}, p.secret)
@@ -235,13 +236,13 @@ func (p *portal) authenticated(w http.ResponseWriter, r *http.Request) {
 
 // Enrollment hands a mobile device a one-time token to exchange for its own key at the gateway.
 // It needs the control right on the host, as it lets a device act as that host.
-func (p *portal) enroll(w http.ResponseWriter, user identity, h computer) {
+func (p *portal) enroll(w http.ResponseWriter, user identity, h computer, replace bool) {
 	if p.gateway == "" {
 		http.Error(w, "enrollment is not configured: PORTAL_GATEWAY_AGENTS is empty", 500)
 		return
 	}
 	exp := time.Now().Add(enrollLifetime)
-	token, err := rd.SignEnroll(&rd.EnrollPayload{HostID: h.ID, Host: h.Host, UserID: user.ID, Username: user.Username, Exp: exp.Unix(), Nonce: random()}, p.secret)
+	token, err := rd.SignEnroll(&rd.EnrollPayload{HostID: h.ID, Host: h.Host, UserID: user.ID, Username: user.Username, Exp: exp.Unix(), Nonce: random(), Replace: replace}, p.secret)
 	if err != nil {
 		w.WriteHeader(500)
 		return

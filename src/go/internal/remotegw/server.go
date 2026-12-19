@@ -368,9 +368,13 @@ func (s *Server) enroll(conn net.Conn, hello *remotedesktop.Hello) error {
 
 	// The token is spent in the same persisted write that stores the key, so a restart of the
 	// gateway cannot make an already used token valid again.
-	key, err := s.devices.issue(p.Host, p.Nonce, p.Exp, now)
+	key, err := s.devices.issue(p.Host, p.Nonce, p.Exp, p.Replace, now)
 	if errors.Is(err, errTokenUsed) {
 		return reject("token already used")
+	}
+
+	if errors.Is(err, errAlreadyEnrolled) {
+		return reject("device already enrolled: create a replacement code in the portal")
 	}
 
 	if err != nil {
@@ -384,7 +388,16 @@ func (s *Server) enroll(conn net.Conn, hello *remotedesktop.Hello) error {
 		return err
 	}
 
-	log.Infof("device %q enrolled by user %q", p.Host, p.Username)
+	if p.Replace {
+		// The replaced device loses its key: drop its connection and the sessions on it now.
+		if old := s.agents.get(p.Host); old != nil && old.kind == remotedesktop.ClientAndroid {
+			old.session.Close() //nolint:errcheck,gosec // the device is being replaced
+		}
+
+		log.Warningf("device %q replaced by user %q: the previous device key is revoked", p.Host, p.Username)
+	} else {
+		log.Infof("device %q enrolled by user %q", p.Host, p.Username)
+	}
 
 	return errEnrolled
 }

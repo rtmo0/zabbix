@@ -17,6 +17,9 @@ as an RFB stream (MediaProjection) and the portal shows it through the existing 
    gateway verifies the token and sends the confirmed mode. The device treats everything except `control` as view-only;
    input also needs the accessibility service enabled.
 5. If the system revokes the screen capture (e.g. "stop sharing"), the whole session ends and input is cut off at once.
+6. One consent covers one operator session: when it ends, the device disconnects and the user starts a new one.
+7. Re-enrolling a host that already has a device needs a replacement code ("Заменить телефон" in the portal); the old
+   device's key is revoked and it is disconnected.
 
 ## Build and test
 The Gradle wrapper is committed (Gradle 9.5.0, checksum pinned). Needs JDK 17+ and the Android SDK
@@ -27,6 +30,6 @@ The Gradle wrapper is committed (Gradle 9.5.0, checksum pinned). Needs JDK 17+ a
 AGP 9.1.1 with built-in Kotlin, compileSdk 35, minSdk 26.
 
 ## Not done
-Run on a real device/emulator against a real gateway and noVNC (the unit tests cover protocol, yamux, input gating,
-teardown, the RFB server over pipes), reconnect, text input, key revocation UI, Play Store distribution. Out of scope:
+Run on a real phone (checked on the API 36 emulator against a local gateway: enrollment, view, control, view-mode
+input blocking, replacement; the gateway certificate must be trusted by the system store), reconnect, text input, key revocation UI, Play Store distribution. Out of scope:
 MDM/Device Owner, metrics, iOS, push.

@@ -120,12 +120,15 @@ function Enroll({pc, close}: {pc: Computer; close: () => void}) {
   const [data, setData] = useState<Enrollment | null>(null);
   const [error, setError] = useState('');
   const [left, setLeft] = useState(0);
+  // null: not chosen yet. A replacement revokes the key of the phone enrolled on this host.
+  const [replace, setReplace] = useState<boolean | null>(null);
   useEffect(() => {
+    if (replace === null) return;
     const controller = new AbortController();
-    request<Enrollment>('mobile/enroll', {hostid: pc.hostid}, controller.signal)
+    request<Enrollment>('mobile/enroll', {hostid: pc.hostid, replace}, controller.signal)
       .then(setData, e => { if (!controller.signal.aborted) setError((e as Error).message); });
     return () => controller.abort();
-  }, [pc]);
+  }, [pc, replace]);
   useEffect(() => {
     if (!data) return;
     const tick = () => setLeft(Math.max(0, data.expires * 1000 - Date.now()));
@@ -137,7 +140,14 @@ function Enroll({pc, close}: {pc: Computer; close: () => void}) {
   return <section className="card overlay" aria-label="Регистрация устройства">
     <h1>Регистрация: {pc.name || pc.host}</h1>
     {error && <p role="alert">{error}</p>}
-    {!data && !error && <p role="status">Создаём код…</p>}
+    {replace === null && <>
+      <p>Если на этом хосте уже зарегистрирован телефон, новый код не сработает — выберите замену.
+        При замене старый телефон сразу отключается и больше не сможет подключиться.</p>
+      <button className="primary" onClick={() => setReplace(false)}>Новый телефон</button>
+      <button onClick={() => setReplace(true)}>Заменить телефон</button>
+    </>}
+    {replace !== null && !data && !error && <p role="status">Создаём код…</p>}
+    {replace && data && <p role="alert">Код замены: после сканирования прежний телефон будет отключён.</p>}
     {data && !expired && <>
       <Qr text={data.payload}/>
       <small>Отсканируйте камерой телефона с установленным приложением. Код одноразовый, действует ещё

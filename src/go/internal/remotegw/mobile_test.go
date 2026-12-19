@@ -258,7 +258,7 @@ func TestDeviceKeyStoreSpendsTokenWithKey(t *testing.T) {
 	// A failed write changes nothing: neither the key nor the token is stored.
 	st.path = filepath.Join(dir, "missing", "devices.json")
 
-	if _, err = st.issue("phone", "n1", 2000, now); err == nil {
+	if _, err = st.issue("phone", "n1", 2000, false, now); err == nil {
 		t.Fatal("issue must fail when the file cannot be written")
 	}
 
@@ -269,12 +269,12 @@ func TestDeviceKeyStoreSpendsTokenWithKey(t *testing.T) {
 	// After the write works again, the same token is still usable once.
 	st.path = file
 
-	key, err := st.issue("phone", "n1", 2000, now)
+	key, err := st.issue("phone", "n1", 2000, false, now)
 	if err != nil || !st.check("phone", key) {
 		t.Fatalf("issue: %v", err)
 	}
 
-	if _, err = st.issue("phone", "n1", 2000, now); !errors.Is(err, errTokenUsed) {
+	if _, err = st.issue("phone", "n1", 2000, false, now); !errors.Is(err, errTokenUsed) {
 		t.Fatalf("second use: %v", err)
 	}
 
@@ -287,12 +287,12 @@ func TestDeviceKeyStoreSpendsTokenWithKey(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 
-	if _, err = reopened.issue("other", "n1", 2000, now); !errors.Is(err, errTokenUsed) {
+	if _, err = reopened.issue("other", "n1", 2000, false, now); !errors.Is(err, errTokenUsed) {
 		t.Fatalf("token reuse after reopen: %v", err)
 	}
 
 	// Records of expired tokens are dropped (their signatures no longer verify anyway).
-	if _, err = reopened.issue("other", "n2", 3000, time.Unix(2000, 0)); err != nil || len(reopened.used) != 1 {
+	if _, err = reopened.issue("other", "n2", 3000, false, time.Unix(2000, 0)); err != nil || len(reopened.used) != 1 {
 		t.Fatalf("expired records kept: %v %v", err, reopened.used)
 	}
 
@@ -303,5 +303,36 @@ func TestDeviceKeyStoreSpendsTokenWithKey(t *testing.T) {
 
 	if _, err = openDeviceKeyStore(file); err == nil {
 		t.Fatal("unknown file format accepted")
+	}
+}
+
+func TestDeviceKeyStoreReplaceNeedsConsent(t *testing.T) {
+	t.Parallel()
+
+	st, err := openDeviceKeyStore(filepath.Join(t.TempDir(), "devices.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Unix(1000, 0)
+
+	first, err := st.issue("phone", "n1", 2000, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A plain enrollment of an enrolled host keeps the old key and leaves its token unspent.
+	if _, err = st.issue("phone", "n2", 2000, false, now); !errors.Is(err, errAlreadyEnrolled) {
+		t.Fatalf("re-enroll without replace: %v", err)
+	}
+
+	if !st.check("phone", first) {
+		t.Fatal("old key lost after rejected re-enrollment")
+	}
+
+	// A replacement token revokes the old key.
+	second, err := st.issue("phone", "n2", 2000, true, now)
+	if err != nil || !st.check("phone", second) || st.check("phone", first) {
+		t.Fatalf("replace: %v", err)
 	}
 }

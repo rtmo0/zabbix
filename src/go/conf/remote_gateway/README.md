@@ -71,8 +71,10 @@ Phones enrol themselves from the portal (QR) instead of a static `AgentKey`. Set
 
 The file is created and updated by the gateway (atomic write); it holds only SHA-256 hashes of the device keys.
 `AgentKey` becomes optional, but at least one of `AgentKey` / `DeviceKeyFile` is required. The portal needs
-`PORTAL_GATEWAY_AGENTS=<public host:port of the agent listener>` (it goes into the enrollment QR). To revoke a device,
-remove its entry from `DeviceKeyFile` and restart the gateway. Details: `docs/mobile-devices.md`.
+`PORTAL_GATEWAY_AGENTS=<public host:port of the agent listener>` (it goes into the enrollment QR). A host that already
+has an enrolled device rejects a new enrollment: the operator must choose "Заменить телефон" in the portal, which signs
+a replacement token; enrolling with it revokes the old key and disconnects the old device. To revoke a device without a
+replacement, remove its entry from `DeviceKeyFile` and restart the gateway. Details: `docs/mobile-devices.md`.
 
 ## VNC server on the target computers
 

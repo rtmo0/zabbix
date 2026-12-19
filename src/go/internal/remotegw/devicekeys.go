@@ -32,6 +32,9 @@ import (
 // errTokenUsed is returned when an enrollment token has already been exchanged for a key.
 var errTokenUsed = errors.New("enrollment token already used")
 
+// errAlreadyEnrolled is returned when the host has a device key and the token does not allow replacing it.
+var errAlreadyEnrolled = errors.New("device already enrolled")
+
 // deviceKeyFile is the content of DeviceKeyFile. Keys and spent enrollment tokens live in one file
 // so that both change in one atomic write: a token is never spent without its key being stored,
 // and a stored key never leaves its token reusable, whatever happens to the gateway in between.
@@ -116,11 +119,12 @@ func (st *deviceKeyStore) check(host, key string) bool {
 	return subtle.ConstantTimeCompare([]byte(hashKey(key)), []byte(want)) == 1
 }
 
-// issue spends the enrollment token (nonce, valid until exp) and creates a new key for host,
-// replacing the previous one, in a single persisted write. On any error nothing has changed: the
-// token is not spent and the old key stays. It returns errTokenUsed for a token spent before,
-// including before a restart.
-func (st *deviceKeyStore) issue(host, nonce string, exp int64, now time.Time) (string, error) {
+// issue spends the enrollment token (nonce, valid until exp) and creates a new key for host in a
+// single persisted write. A host that already has a key keeps it unless replace is set: then the old
+// key stops working. On any error nothing has changed: the token is not spent and the old key stays.
+// It returns errTokenUsed for a token spent before, including before a restart, and
+// errAlreadyEnrolled for an enrolled host without replace.
+func (st *deviceKeyStore) issue(host, nonce string, exp int64, replace bool, now time.Time) (string, error) {
 	var raw [32]byte
 
 	_, err := rand.Read(raw[:])
@@ -153,6 +157,14 @@ func (st *deviceKeyStore) issue(host, nonce string, exp int64, now time.Time) (s
 	}
 
 	old, had := st.hashes[host]
+	if had && !replace {
+		for n, e := range expired {
+			st.used[n] = e
+		}
+
+		return "", errAlreadyEnrolled
+	}
+
 	st.hashes[host] = hashKey(key)
 	st.used[nonce] = exp
 
