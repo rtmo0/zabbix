@@ -1,3 +1,5 @@
+//go:build cgo
+
 // SPDX-License-Identifier: AGPL-3.0-only
 package main
 
@@ -5,82 +7,50 @@ import (
 	"bytes"
 	"encoding/json"
 	rd "golang.zabbix.com/agent2/pkg/remotedesktop"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
-
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestPortal(t *testing.T) {
 	const origin = "https://rd.example.org:8443"
-	var writable, allowControl, allowView, tagged, loggedOut bool
-	var mfa int
-	tagged = true
-	allowView = true
-	hostKind := "computer"
-	transport := roundTrip(func(r *http.Request) (*http.Response, error) {
-		var q struct {
-			Method string
-			Params json.RawMessage
-		}
-		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+	st, _, _ := testStore(t)
+	hash, _ := bcrypt.GenerateFromPassword([]byte("test"), bcrypt.MinCost)
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := st.db.Exec(statement, args...); err != nil {
 			t.Fatal(err)
 		}
-		if q.Method != "user.login" && r.Header.Get("Authorization") != "Bearer upstream-private" {
-			t.Fatal("missing user credentials")
+	}
+	exec(`INSERT INTO portal_user VALUES(42,'operator',?,2,1);
+ INSERT INTO portal_role_rule VALUES(2,'ui.default_access',1,''),(2,'actions.remote_desktop_view',1,'');
+ INSERT INTO hosts VALUES(7,'ПК','office',0,0,0); INSERT INTO host_hgset VALUES(7,70);
+ INSERT INTO permission VALUES(420,70,2); INSERT INTO user_ugset VALUES(42,420);
+ INSERT INTO host_tag VALUES(7,'device','computer')`, string(hash))
+	setRule := func(name string, on bool) {
+		exec("DELETE FROM portal_role_rule WHERE roleid=2 AND name=?", name)
+		if on {
+			exec("INSERT INTO portal_role_rule VALUES(2,?,1,'')", name)
 		}
-		var out any
-		switch q.Method {
-		case "user.login":
-			out = params{"userid": "42", "sessionid": "upstream-private", "mfaid": mfa}
-		case "user.logout":
-			loggedOut = true
-			out = true
-		case "user.get":
-			out = []params{{"userid": "42", "username": "operator", "roleid": "2"}}
-		case "role.get":
-			actions := []params{}
-			if allowView {
-				actions = append(actions, params{"name": "remote_desktop_view", "status": "1"})
-			}
-			if allowControl {
-				actions = append(actions, params{"name": "remote_desktop_control", "status": 1})
-			}
-			out = []params{{"roleid": "2", "rules": params{"actions": actions, "actions.default_access": "1"}}}
-		case "host.get":
-			var query params
-			if err := json.Unmarshal(q.Params, &query); err != nil {
-				t.Fatal(err)
-			}
-			tags := []params{}
-			if tagged {
-				filters, _ := query["tags"].([]any)
-				if len(filters) > 1 && query["evaltype"] != float64(2) {
-					t.Fatal("tag filters must be OR-ed")
-				}
-				for _, f := range filters {
-					if value, _ := f.(map[string]any)["value"].(string); value == hostKind || hostKind == "both" {
-						tags = append(tags, params{"tag": "device", "value": value})
-					}
-				}
-			}
-			out = []params{{"hostid": "7", "host": "office", "name": "ПК", "tags": tags}}
-			if query["editable"] == true && !writable {
-				out = []params{}
-			}
-		default:
-			t.Fatal("unexpected method", q.Method)
+	}
+	setWritable := func(on bool) {
+		perm := 2
+		if on {
+			perm = 3
 		}
-		data, _ := json.Marshal(params{"jsonrpc": "2.0", "id": 1, "result": out})
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data))}, nil
-	})
-	p := portal{api: api{"https://example.org/api_jsonrpc.php", &http.Client{Transport: transport}}, sessions: map[string]entry{}, origin: origin, secret: bytes.Repeat([]byte{1}, 32), gateway: "rd.example.org:10060"}
+		exec("UPDATE permission SET permission=? WHERE ugsetid=420", perm)
+	}
+	setKind := func(kinds ...string) {
+		exec("DELETE FROM host_tag WHERE hostid=7")
+		for _, k := range kinds {
+			exec("INSERT INTO host_tag VALUES(7,'device',?)", k)
+		}
+	}
+	p := portal{store: st, sessions: map[string]entry{}, origin: origin, secret: bytes.Repeat([]byte{1}, 32), gateway: "rd.example.org:10060"}
 	handler := p.handler(t.TempDir())
 	var cookie *http.Cookie
 	post := func(path, body, source string, want int) *httptest.ResponseRecorder {
@@ -96,8 +66,8 @@ func TestPortal(t *testing.T) {
 		if w.Code != want {
 			t.Fatalf("%s: got %d want %d", path, w.Code, want)
 		}
-		if strings.Contains(w.Body.String(), "upstream-private") {
-			t.Fatal("session leak")
+		if strings.Contains(w.Body.String(), "$2a$") {
+			t.Fatal("password hash leak")
 		}
 		return w
 	}
@@ -106,11 +76,10 @@ func TestPortal(t *testing.T) {
 	const control = `{"hostid":"7","mode":"control"}`
 	post("login", login, "https://other.example.org", 403)
 	post("computers", "{}", origin, 401)
-	mfa = 1
-	post("login", login, origin, 401)
-	mfa = 0
+	post("login", `{"username":"operator","password":"wrong"}`, origin, 401)
+	post("login", `{"username":"nobody","password":"test"}`, origin, 401)
 	cookie = post("login", login, origin, 204).Result().Cookies()[0]
-	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Value == "upstream-private" {
+	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || len(cookie.Value) != 32 {
 		t.Fatal("unsafe cookie")
 	}
 	if !strings.Contains(post("computers", "{}", origin, 200).Body.String(), `"control":false`) {
@@ -132,26 +101,28 @@ func TestPortal(t *testing.T) {
 		}
 		last = payload.Nonce
 	}
-	allowControl = true
+	setRule("actions.remote_desktop_control", true)
 	post("connect", control, origin, 403)
-	writable = true
+	setWritable(true)
 	post("connect", control, origin, 200)
-	tagged = false
+	setKind()
 	post("connect", control, origin, 403)
-	tagged = true
-	allowView = false
+	setKind("computer")
+	setRule("actions.remote_desktop_view", false)
 	post("connect", view, origin, 403)
-	allowControl = false
+	setRule("actions.remote_desktop_control", false)
 	post("connect", control, origin, 403)
 	// Mobile enrollment: needs a mobile-tagged host and the control right on it.
-	allowView, allowControl, writable = true, true, true
+	setRule("actions.remote_desktop_view", true)
+	setRule("actions.remote_desktop_control", true)
+	setWritable(true)
 	post("mobile/enroll", `{"hostid":"7"}`, origin, 403)
-	hostKind = "mobile"
+	setKind("mobile")
 	post("mobile/enroll", `{"hostid":"x"}`, origin, 400)
 	post("mobile/enroll", `{"hostid":"7"}`, "https://other.example.org", 403)
-	writable = false
+	setWritable(false)
 	post("mobile/enroll", `{"hostid":"7"}`, origin, 403)
-	writable = true
+	setWritable(true)
 	var enrolled struct {
 		Token, Gateway, Payload string
 		Expires                 int64
@@ -181,25 +152,33 @@ func TestPortal(t *testing.T) {
 		t.Fatal("invalid mobile grant", err)
 	}
 	post("connect", view, origin, 200)
-	writable = false
+	setWritable(false)
 	post("connect", control, origin, 403) // control needs write permission on the mobile host as well
 	post("connect", view, origin, 200)
-	allowView = false
+	setRule("actions.remote_desktop_view", false)
 	post("connect", view, origin, 403)
-	allowView, writable = true, true
+	setRule("actions.remote_desktop_view", true)
+	setWritable(true)
 	// A host tagged both ways is one computer, never two entries.
-	hostKind = "both"
+	setKind("computer", "mobile")
 	list.Computers = nil
 	if err := json.Unmarshal(post("computers", "{}", origin, 200).Body.Bytes(), &list); err != nil || len(list.Computers) != 1 || list.Computers[0].Kind != "computer" {
 		t.Fatal("host with both tags must be one computer", err, list)
 	}
 	post("mobile/enroll", `{"hostid":"7"}`, origin, 403) // tagged both ways = computer: no enrollment
-	hostKind = "mobile"
+	setKind("mobile")
 	p.gateway = ""
 	post("mobile/enroll", `{"hostid":"7"}`, origin, 500)
+	// A user removed from the reader view (disabled group, MFA, LDAP) loses access at once.
+	exec("DELETE FROM portal_user WHERE userid=42")
+	post("computers", "{}", origin, 403)
+	exec("INSERT INTO portal_user VALUES(42,'operator',?,2,1)", string(hash))
 	post("logout", "{}", origin, 204)
-	if !loggedOut {
-		t.Fatal("upstream session still active")
-	}
 	post("computers", "{}", origin, 401)
+	// Password guessing is throttled per user name, even for the right password afterwards.
+	cookie = nil
+	for range maxFailures {
+		post("login", `{"username":"operator","password":"guess"}`, origin, 401)
+	}
+	post("login", login, origin, 429)
 }

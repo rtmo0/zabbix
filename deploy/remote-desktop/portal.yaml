@@ -6,7 +6,8 @@ services:
       dockerfile: deploy/remote-desktop/Portal.Dockerfile
     environment:
       PORTAL_ORIGIN: "${PORTAL_ORIGIN:?set public HTTPS origin}"
-      ZABBIX_API: "${ZABBIX_API:?set Zabbix API HTTPS endpoint}"
+      # Read-only reader of the Zabbix database: users, roles, hosts and monitoring data (see database/)
+      PORTAL_DB_FILE: /run/secrets/portal-db.json
       # host:port of the gateway agent listener as phones reach it; needed only for Android enrollment (QR)
       PORTAL_GATEWAY_AGENTS: "${PORTAL_GATEWAY_AGENTS:-}"
     user: "${RD_UID}:${RD_GID}"
@@ -16,6 +17,12 @@ services:
     restart: unless-stopped
     volumes:
       - ./state/portal-token:/run/secrets/portal-token:ro
+      - type: bind
+        source: ./state/portal-db.json
+        target: /run/secrets/portal-db.json
+        read_only: true
+        bind:
+          create_host_path: false
     logging:
       driver: local
   proxy:

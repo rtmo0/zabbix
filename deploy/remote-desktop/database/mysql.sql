@@ -1,20 +1,29 @@
 -- Run once as the database owner in the Zabbix schema.
 -- Create the dedicated reader first. Replace localhost with the configured client host.
-CREATE VIEW portal_identity AS
-SELECT SHA2(s.sessionid, 256) AS session_digest,
-       u.userid, u.username, u.roleid, r.type AS role_type
-FROM sessions s
-JOIN users u ON u.userid = s.userid
+-- Users who may sign in to the portal with an internal password. The portal checks the bcrypt hash
+-- itself, so this view is the only place where the reader sees password hashes. A user drops out of
+-- it, and loses portal access at once, when any of their groups is disabled (users_status), has the
+-- frontend disabled or LDAP-only (gui_access 2, 3), or requires MFA, which the portal does not offer.
+DROP VIEW IF EXISTS portal_identity;
+CREATE VIEW portal_user AS
+SELECT u.userid, u.username, u.passwd, u.roleid, r.type AS role_type
+FROM users u
 JOIN role r ON r.roleid = u.roleid
-WHERE s.status = 0 AND NOT EXISTS (
+WHERE NOT EXISTS (
     SELECT 1 FROM users_groups ug JOIN usrgrp g ON g.usrgrpid = ug.usrgrpid
-    WHERE ug.userid = u.userid AND g.users_status <> 0
+    WHERE ug.userid = u.userid AND (g.users_status <> 0 OR g.gui_access IN (2, 3) OR g.mfa_status <> 0)
 );
+
+-- Role rules the portal uses: page access (ui.*) and remote desktop rights (actions.*).
+CREATE VIEW portal_role_rule AS
+SELECT roleid, name, value_int FROM role_rule
+WHERE name LIKE 'ui.%' OR name LIKE 'actions.%';
 
 CREATE VIEW portal_history_period AS
 SELECT value_str FROM settings WHERE name = 'history_period';
 
-GRANT SELECT ON portal_identity TO 'zabbix_portal_reader'@'localhost';
+GRANT SELECT ON portal_user TO 'zabbix_portal_reader'@'localhost';
+GRANT SELECT ON portal_role_rule TO 'zabbix_portal_reader'@'localhost';
 GRANT SELECT ON portal_history_period TO 'zabbix_portal_reader'@'localhost';
 GRANT SELECT (hostid, host, name, status, maintenance_status, flags) ON hosts TO 'zabbix_portal_reader'@'localhost';
 GRANT SELECT (hostid, hgsetid) ON host_hgset TO 'zabbix_portal_reader'@'localhost';

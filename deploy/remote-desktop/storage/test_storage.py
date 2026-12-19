@@ -19,7 +19,7 @@ class StorageTest(unittest.TestCase):
                     self.assertEqual(sql_file.readline(), "SET ROLE zabbix;\n")
             self.assertIn("CREATE TABLE hosts", (pg / "02-schema.sql").read_text())
             self.assertIn("INSERT INTO users ", (pg / "04-data.sql").read_text())
-            self.assertIn("CREATE VIEW portal_identity", (pg / "05-reader.sql").read_text())
+            self.assertIn("CREATE VIEW portal_user", (pg / "05-reader.sql").read_text())
             sql = (ch / "schema.sql").read_text()
             self.assertTrue(sql.startswith("CREATE DATABASE IF NOT EXISTS zabbix;\n"))
             self.assertEqual(sql.count("CREATE TABLE "), 12)

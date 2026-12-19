@@ -5,14 +5,8 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -28,8 +22,10 @@ func testStore(t *testing.T) (*store, session, identity) {
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
 	fixture := `
- CREATE TABLE portal_identity(session_digest TEXT,userid INTEGER,username TEXT,roleid INTEGER,role_type INTEGER);
- CREATE TABLE hosts(hostid INTEGER,name TEXT,host TEXT,status INTEGER,maintenance_status INTEGER,flags INTEGER);
+ CREATE TABLE portal_user(userid INTEGER,username TEXT,passwd TEXT,roleid INTEGER,role_type INTEGER);
+ CREATE TABLE portal_role_rule(roleid INTEGER,name TEXT,value_int INTEGER,value_str TEXT);
+ INSERT INTO portal_user VALUES(5,'alice','',4,1);
+  CREATE TABLE hosts(hostid INTEGER,name TEXT,host TEXT,status INTEGER,maintenance_status INTEGER,flags INTEGER);
  CREATE TABLE host_hgset(hostid INTEGER,hgsetid INTEGER);
  CREATE TABLE permission(ugsetid INTEGER,hgsetid INTEGER,permission INTEGER);
  CREATE TABLE user_ugset(userid INTEGER,ugsetid INTEGER);
@@ -74,19 +70,16 @@ func testStore(t *testing.T) (*store, session, identity) {
 	if _, err = db.Exec(fixture); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO portal_identity VALUES(?,5,'alice',4,1)", fmt.Sprintf("%x", sha256.Sum256([]byte("session")))); err != nil {
-		t.Fatal(err)
-	}
-	return &store{db: db, driver: "sqlite3"}, session{ID: "session", User: "5"}, identity{ID: "5", Username: "alice", Role: "4", Policy: policy{Access: "1", Mode: "0", Methods: []string{}}}
+	return &store{db: db, driver: "sqlite3"}, session{User: "5"}, identity{ID: "5", Username: "alice", Role: "4"}
 }
 
 func TestStoreAccess(t *testing.T) {
-	st, s, u := testStore(t)
+	st, _, u := testStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	read := func(q filter, n int) []params {
 		t.Helper()
-		rows, err := st.monitor(ctx, s, u, q)
+		rows, err := st.monitor(ctx, u, q)
 		if err != nil || len(rows) != n {
 			t.Fatalf("%s: %v, got %v want %d", q.Page, err, rows, n)
 		}
@@ -105,33 +98,33 @@ func TestStoreAccess(t *testing.T) {
 	read(filter{Page: "hosts", Search: "%"}, 1)
 	read(filter{Page: "hosts", Search: "' OR 1=1 --"}, 0)
 	read(filter{Page: "hosts", Host: "3"}, 0)
-	_, pcs, err := st.computers(ctx, s, u, "", "computer", true, true)
+	_, pcs, err := st.computers(ctx, u, "", "computer", true, true)
 	if err != nil || len(pcs) != 2 || pcs[0].Control || !pcs[1].Control {
 		t.Fatal(pcs, err)
 	}
-	_, pcs, err = st.computers(ctx, s, u, "1", "computer", false, true)
+	_, pcs, err = st.computers(ctx, u, "1", "computer", false, true)
 	if err != nil || len(pcs) != 0 {
 		t.Fatal("read-only host allowed control")
 	}
 	change("INSERT INTO hosts VALUES(5,'Phone','phone',0,0,0); INSERT INTO host_hgset VALUES(5,12); INSERT INTO host_tag VALUES(5,'device','mobile'),(1,'device','mobile')")
 	// Mobile devices: listed with their kind, permissions as for computers, host tagged both ways is a computer.
-	_, all, err := st.computers(ctx, s, u, "", "", true, true)
+	_, all, err := st.computers(ctx, u, "", "", true, true)
 	if err != nil || len(all) != 3 || all[0].Kind != "computer" || all[1].Kind != "computer" || all[2].Kind != "mobile" || all[2].Host != "phone" || !all[2].Control {
 		t.Fatal(all, err)
 	}
-	_, phones, err := st.computers(ctx, s, u, "", "mobile", true, true)
+	_, phones, err := st.computers(ctx, u, "", "mobile", true, true)
 	if err != nil || len(phones) != 2 {
 		t.Fatal("mobile filter", phones, err)
 	}
-	_, phones, err = st.computers(ctx, s, u, "5", "mobile", true, false)
+	_, phones, err = st.computers(ctx, u, "5", "mobile", true, false)
 	if err != nil || len(phones) != 1 || phones[0].Control || !phones[0].View {
 		t.Fatal("mobile view-only", phones, err)
 	}
-	_, phones, err = st.computers(ctx, s, u, "3", "mobile", true, true)
+	_, phones, err = st.computers(ctx, u, "3", "mobile", true, true)
 	if err != nil || len(phones) != 0 {
 		t.Fatal("computer returned as mobile", phones, err)
 	}
-	_, none, err := st.computers(ctx, s, u, "5", "", false, false)
+	_, none, err := st.computers(ctx, u, "5", "", false, false)
 	if err != nil || len(none) != 0 {
 		t.Fatal("no rights must give no hosts", none, err)
 	}
@@ -163,45 +156,27 @@ func TestStoreAccess(t *testing.T) {
 	read(problems, 0)
 	read(events, 0)
 	read(filter{Page: "hosts"}, 1)
-	change("UPDATE portal_identity SET role_type=3")
+	change("UPDATE portal_user SET role_type=3")
 	read(filter{Page: "hosts"}, 3)
 	read(problems, 2)
-	change("DELETE FROM portal_identity")
-	if _, err := st.monitor(ctx, s, u, problems); !errors.Is(err, errDenied) {
+	change("DELETE FROM portal_user")
+	if _, err := st.monitor(ctx, u, problems); !errors.Is(err, errDenied) {
 		t.Fatal("stale login accepted", err)
 	}
 }
 
-func TestMethodPolicy(t *testing.T) {
-	for _, test := range []struct {
-		mode, mask string
-		allowed    bool
-	}{
-		{"0", "event.get", true}, {"0", "host.*", false}, {"0", "*.get", false}, {"0", "*", false}, {"0", "*.*", false},
-		{"1", "host.get", true}, {"1", "item.get", false}, {"1", "*.get", true}, {"2", "*", false},
-	} {
-		p := policy{Access: "1", Mode: json.Number(test.mode), Methods: []string{test.mask}}
-		if p.allows("host.get") != test.allowed {
-			t.Fatal(test)
-		}
+func TestRoleRules(t *testing.T) {
+	st, s, _ := testStore(t)
+	// Remote desktop rights are opt-in, pages follow ui.default_access unless a rule overrides them.
+	if _, err := st.db.Exec("INSERT INTO portal_role_rule VALUES(4,'actions.default_access',1,''),(4,'ui.default_access',0,''),(4,'ui.monitoring.hosts',1,''),(4,'actions.remote_desktop_control',1,'')"); err != nil {
+		t.Fatal(err)
 	}
-	if (policy{}).allows("host.get") {
-		t.Fatal("missing policy allowed")
+	user, err := st.access(context.Background(), s)
+	if err != nil || user.View || !user.Control || !user.Pages["monitoring.hosts"] || user.Pages["monitoring.problems"] || user.Username != "alice" {
+		t.Fatal("invalid decoded role", err, user)
 	}
-	client := api{"https://test", &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
-		var q struct{ Method string }
-		if err := json.NewDecoder(req.Body).Decode(&q); err != nil {
-			t.Fatal(err)
-		}
-		reply := `{"result":[{"userid":"5","roleid":"4","username":"alice"}]}`
-		if q.Method == "role.get" {
-			reply = `{"result":[{"roleid":"4","rules":{"api.access":"1","api.mode":1,"api":["host.get"]}}]}`
-		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
-	})}}
-	user, err := client.access(context.Background(), session{ID: "session", User: "5"})
-	if err != nil || !user.Policy.allows("host.get") || user.Policy.allows("event.get") {
-		t.Fatal("invalid decoded ACL", err)
+	if _, err := st.access(context.Background(), session{User: "6"}); !errors.Is(err, errDenied) {
+		t.Fatal("unknown user accepted", err)
 	}
 	pg := reader{driver: "postgres"}
 	if pg.bind("a=? AND b IN (?,?)") != "a=$1 AND b IN ($2,$3)" {

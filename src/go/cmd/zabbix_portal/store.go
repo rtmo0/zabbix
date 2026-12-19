@@ -3,9 +3,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -18,29 +16,6 @@ import (
 	"github.com/go-sql-driver/mysql"
 	_ "github.com/lib/pq"
 )
-
-// The direct reader must honor the same method ACLs as the JSON-RPC client.
-type policy struct {
-	Access  json.Number `json:"api.access"`
-	Mode    json.Number `json:"api.mode"`
-	Methods []string    `json:"api"`
-}
-
-func (p policy) allows(method string) bool {
-	if p.Access != "1" || p.Methods == nil || p.Mode != "0" && p.Mode != "1" {
-		return false
-	}
-	service, verb, ok := strings.Cut(method, ".")
-	if !ok {
-		return false
-	}
-	for _, mask := range p.Methods {
-		if mask == "*" || mask == "*.*" || mask == method || mask == service+".*" || mask == "*."+verb {
-			return p.Mode == "1"
-		}
-	}
-	return p.Mode == "0"
-}
 
 type store struct {
 	history *clickHouse
@@ -106,7 +81,7 @@ func openStore(path string) (*store, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	var count int
-	if err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM portal_identity WHERE 1=0").Scan(&count); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM portal_user WHERE 1=0").Scan(&count); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -114,8 +89,11 @@ func openStore(path string) (*store, error) {
 }
 
 // All statements are static SQL with positional parameters. No values are interpolated.
-func (r *reader) bind(query string) string {
-	if r.driver != "postgres" {
+func (r *reader) bind(query string) string { return bind(r.driver, query) }
+func (st *store) bind(query string) string { return bind(st.driver, query) }
+
+func bind(driver, query string) string {
+	if driver != "postgres" {
 		return query
 	}
 	parts := strings.Split(query, "?")
@@ -158,10 +136,9 @@ func (r *reader) query(query string, args ...any) ([]params, error) {
 	return result, rows.Err()
 }
 
-// Match the upstream login to this database, even if a deployment points to the wrong instance.
-// The database account sees only a digest of the session identifier through portal_identity.
-func (st *store) begin(ctx context.Context, s session, user identity, method string) (*reader, error) {
-	if !user.Policy.allows(method) || s.User != user.ID || s.ID == "" {
+// Every read re-checks inside its snapshot that the user may still sign in and keeps the role.
+func (st *store) begin(ctx context.Context, user identity) (*reader, error) {
+	if user.ID == "" {
 		return nil, errDenied
 	}
 	tx, err := st.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
@@ -169,8 +146,7 @@ func (st *store) begin(ctx context.Context, s session, user identity, method str
 		return nil, err
 	}
 	r := &reader{tx: tx, ctx: ctx, driver: st.driver, user: user, history: st.history}
-	hash := sha256.Sum256([]byte(s.ID))
-	rows, err := r.query("SELECT username,role_type FROM portal_identity WHERE session_digest=? AND userid=? AND roleid=?", hex.EncodeToString(hash[:]), user.ID, user.Role)
+	rows, err := r.query("SELECT username,role_type FROM portal_user WHERE userid=? AND roleid=?", user.ID, user.Role)
 	if err != nil || len(rows) != 1 || rows[0]["username"] != user.Username {
 		tx.Rollback()
 		if err != nil {
@@ -182,9 +158,8 @@ func (st *store) begin(ctx context.Context, s session, user identity, method str
 	return r, nil
 }
 
-func (st *store) monitor(ctx context.Context, s session, user identity, q filter) ([]params, error) {
-	method := map[string]string{"hosts": "host.get", "latest": "item.get", "events": "event.get", "problems": "problem.get"}[q.Page]
-	r, err := st.begin(ctx, s, user, method)
+func (st *store) monitor(ctx context.Context, user identity, q filter) ([]params, error) {
+	r, err := st.begin(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -214,8 +189,8 @@ func (r *reader) scope() (string, []any) {
  WHERE ug.userid=? AND p.permission IN (2,3) AND h.status IN (0,1) AND h.flags IN (0,4)) `, []any{r.user.ID}
 }
 
-func (st *store) computers(ctx context.Context, s session, user identity, only, kind string, view, control bool) (identity, []computer, error) {
-	r, err := st.begin(ctx, s, user, "host.get")
+func (st *store) computers(ctx context.Context, user identity, only, kind string, view, control bool) (identity, []computer, error) {
+	r, err := st.begin(ctx, user)
 	if err != nil {
 		return user, nil, err
 	}

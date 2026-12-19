@@ -49,17 +49,11 @@ portal-ch: check
 	$(STACK) -f storage/history.yaml config -q
 	$(STACK) -f storage/history.yaml up --build -d --wait
 
-.PHONY: up agent check down portal portal-down portal-db
-PORTAL_DB_COMPOSE = docker compose -f compose.yaml -f portal.yaml -f database.yaml
-
-portal-db: check
-	@test -s state/portal-token && test -s state/portal-db.json || \
-		{ echo 'Missing portal credentials. See database/README.md'; exit 1; }
-	$(PORTAL_DB_COMPOSE) config -q
-	$(PORTAL_DB_COMPOSE) up --build -d --wait
+.PHONY: up agent check down portal portal-down
 
 portal: check
-	@test -s state/portal-token
+	@test -s state/portal-token && test -s state/portal-db.json || \
+		{ echo 'Missing portal credentials. See database/README.md'; exit 1; }
 	docker compose -f compose.yaml -f portal.yaml config -q
 	docker compose -f compose.yaml -f portal.yaml up --build -d --wait
 

@@ -14,10 +14,10 @@ import (
 )
 
 func TestHistoryParityAndIsolation(t *testing.T) {
-	st, s, u := testStore(t)
+	st, _, u := testStore(t)
 	ctx := context.Background()
 	q := filter{Page: "latest", Host: "1"}
-	sqlRows, err := st.monitor(ctx, s, u, q)
+	sqlRows, err := st.monitor(ctx, u, q)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +49,11 @@ func TestHistoryParityAndIsolation(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(text))}, nil
 	})}}
 	q.Host = "3"
-	if rows, err := st.monitor(ctx, s, u, q); err != nil || len(rows) != 0 || calls != 0 {
+	if rows, err := st.monitor(ctx, u, q); err != nil || len(rows) != 0 || calls != 0 {
 		t.Fatal("queried unauthorized host")
 	}
 	q.Host = "1"
-	rows, err := st.monitor(ctx, s, u, q)
+	rows, err := st.monitor(ctx, u, q)
 	if err != nil || len(rows) != 2 || calls != 2 {
 		t.Fatal(err, rows)
 	}
@@ -63,7 +63,7 @@ func TestHistoryParityAndIsolation(t *testing.T) {
 		}
 	}
 	down = true
-	if _, err = st.monitor(ctx, s, u, q); !errors.Is(err, errHistory) {
+	if _, err = st.monitor(ctx, u, q); !errors.Is(err, errHistory) {
 		t.Fatal("silent SQL fallback", err)
 	}
 }

@@ -33,8 +33,8 @@ type entry struct {
 	expires time.Time
 }
 type portal struct {
-	api      api
 	store    *store
+	limits   limiter
 	origin   string
 	secret   []byte
 	gateway  string // host:port of the gateway agent listener, given to mobile devices
@@ -47,28 +47,15 @@ func random() string {
 	rand.Read(buf[:])
 	return hex.EncodeToString(buf[:])
 }
-func (p *portal) revoke(s session) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	var ok bool
-	if p.api.call(ctx, s.ID, "user.logout", []string{}, &ok) != nil || !ok {
-		slog.Warn("upstream logout failed", "userid", s.User)
-	}
-}
 func (p *portal) cleanup() {
 	for now := range time.Tick(time.Minute) {
-		var expired []session
 		p.mu.Lock()
 		for key, e := range p.sessions {
 			if !now.Before(e.expires) {
 				delete(p.sessions, key)
-				expired = append(expired, e.session)
 			}
 		}
 		p.mu.Unlock()
-		for _, s := range expired {
-			p.revoke(s)
-		}
 	}
 }
 func (p *portal) handler(root string) http.Handler {
@@ -107,18 +94,28 @@ func (p *portal) login(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	var s session
-	err := p.api.call(r.Context(), "", "user.login", params{"username": credentials.Username, "password": credentials.Password, "userData": true}, &s)
+	if len(credentials.Username) > 100 || len(credentials.Password) > 255 {
+		w.WriteHeader(401)
+		return
+	}
+	now := time.Now()
+	if p.limits.blocked(credentials.Username, now) {
+		w.WriteHeader(429)
+		return
+	}
+	id, err := p.store.authenticate(r.Context(), credentials.Username, credentials.Password)
 	if errors.Is(err, errAPI) {
 		w.WriteHeader(502)
 		return
 	}
-	if err != nil || s.ID == "" || !validID.MatchString(s.User) || s.MFA != "0" {
+	p.limits.record(credentials.Username, err == nil, now)
+	if err != nil {
+		slog.Info("portal login failed", "username", credentials.Username)
 		w.WriteHeader(401)
 		return
 	}
-	if _, err = p.api.access(r.Context(), s); err != nil {
-		p.revoke(s)
+	s := session{User: id}
+	if _, err = p.store.access(r.Context(), s); err != nil {
 		if errors.Is(err, errAPI) {
 			w.WriteHeader(502)
 		} else {
@@ -128,23 +125,17 @@ func (p *portal) login(w http.ResponseWriter, r *http.Request) {
 	}
 	key := random()
 	old, _ := r.Cookie(cookieName)
-	var previous entry
 	p.mu.Lock()
 	if len(p.sessions) >= 4096 {
 		p.mu.Unlock()
-		p.revoke(s)
 		w.WriteHeader(503)
 		return
 	}
 	if old != nil {
-		previous = p.sessions[old.Value]
 		delete(p.sessions, old.Value)
 	}
 	p.sessions[key] = entry{s, time.Now().Add(lifetime)}
 	p.mu.Unlock()
-	if previous.ID != "" {
-		p.revoke(previous.session)
-	}
 	setCookie(w, key, int(lifetime.Seconds()))
 	w.WriteHeader(204)
 }
@@ -166,9 +157,6 @@ func (p *portal) authenticated(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	if logout {
 		setCookie(w, "", -1)
-		if found {
-			p.revoke(e.session)
-		}
 		w.WriteHeader(204)
 		return
 	}
@@ -253,15 +241,8 @@ func (p *portal) enroll(w http.ResponseWriter, user identity, h computer, replac
 
 func main() {
 	origin := os.Getenv("PORTAL_ORIGIN")
-	endpoint := os.Getenv("ZABBIX_API")
-	for _, raw := range []string{origin, endpoint} {
-		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			log.Fatal("invalid HTTPS endpoint")
-		}
-		if raw == origin && u.Path != "" {
-			log.Fatal("PORTAL_ORIGIN must not include a path")
-		}
+	if u, err := url.Parse(origin); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		log.Fatal("PORTAL_ORIGIN must be an HTTPS origin without a path")
 	}
 	secret, err := os.ReadFile("/run/secrets/portal-token")
 	if err != nil || len(strings.TrimSpace(string(secret))) < 32 {
@@ -271,16 +252,18 @@ func main() {
 	if _, port, err := net.SplitHostPort(gateway); gateway != "" && (err != nil || port == "" || strings.ContainsAny(gateway, "/?#@ ")) {
 		log.Fatal("PORTAL_GATEWAY_AGENTS must be host:port")
 	}
-	p := &portal{gateway: gateway, api: api{endpoint, &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, origin: origin, secret: []byte(strings.TrimSpace(string(secret))), sessions: make(map[string]entry)}
-	if path := os.Getenv("PORTAL_DB_FILE"); path != "" {
-		p.store, err = openStore(path)
-		if err != nil {
-			log.Fatal("cannot initialize read-only monitoring database, check configuration and TLS")
-		}
-		defer p.store.db.Close()
+	p := &portal{gateway: gateway, origin: origin, secret: []byte(strings.TrimSpace(string(secret))), sessions: make(map[string]entry)}
+	path := os.Getenv("PORTAL_DB_FILE")
+	if path == "" {
+		log.Fatal("PORTAL_DB_FILE is required: the portal reads users, roles and hosts from the Zabbix database")
 	}
+	p.store, err = openStore(path)
+	if err != nil {
+		log.Fatal("cannot initialize read-only Zabbix database reader, check configuration and TLS")
+	}
+	defer p.store.db.Close()
 	if path := os.Getenv("PORTAL_CLICKHOUSE_FILE"); path != "" {
-		if p.store == nil || p.store.driver != "postgres" {
+		if p.store.driver != "postgres" {
 			log.Fatal("ClickHouse requires the PostgreSQL reader")
 		}
 		p.store.history, err = openHistory(path)

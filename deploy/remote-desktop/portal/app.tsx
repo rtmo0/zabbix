@@ -18,11 +18,11 @@ async function request<T>(action: string, data: object = {}, signal?: AbortSigna
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data), signal
   });
   if (!result.ok) throw new Error(result.status === 401
-    ? (action === 'login' ? 'Проверьте логин и пароль. Для MFA и SSO используйте основной интерфейс.' : 'Сеанс завершён. Войдите снова.')
-    : result.status === 403 ? 'Нет доступа. Проверьте права роли и доступ к API.'
-    : result.status === 429 ? 'Слишком много попыток. Подождите минуту.'
+    ? (action === 'login' ? 'Проверьте логин и пароль. Вход с LDAP, SSO и MFA портал не поддерживает.' : 'Сеанс завершён. Войдите снова.')
+    : result.status === 403 ? 'Нет доступа. Проверьте права роли.'
+    : result.status === 429 ? 'Слишком много попыток. Подождите 30 секунд.'
     : result.status === 503 && action === 'monitor' ? 'История ClickHouse недоступна. Проверьте подключение и права чтения.'
-    : 'Сервис недоступен. Проверьте подключение к Zabbix.');
+    : 'Сервис недоступен. Проверьте подключение к базе данных Zabbix.');
   return result.status === 204 ? undefined as T : result.json();
 }
 

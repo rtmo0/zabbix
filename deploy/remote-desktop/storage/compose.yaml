@@ -19,7 +19,7 @@ services:
       - "127.0.0.1:15432:5432"
     networks: [backend]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d zabbix && psql -U postgres -d zabbix -Atqc 'SELECT 1 FROM portal_identity LIMIT 0'"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d zabbix && psql -U postgres -d zabbix -Atqc 'SELECT 1 FROM portal_user LIMIT 0'"]
       interval: 10s
       timeout: 5s
       retries: 12

@@ -65,9 +65,6 @@ func (r *reader) incidents(q filter) ([]params, error) {
 		ids = append(ids, event["objectid"])
 		delete(event, "objectid")
 	}
-	if !r.user.Policy.allows("event.get") {
-		return rows, nil
-	}
 	names, err := r.query(`SELECT DISTINCT f.triggerid,h.hostid,h.name FROM functions f JOIN items i ON i.itemid=f.itemid
  JOIN hosts h ON h.hostid=i.hostid WHERE f.triggerid IN (`+placeholders(len(ids))+") ORDER BY h.name,h.hostid", ids...)
 	if err != nil {

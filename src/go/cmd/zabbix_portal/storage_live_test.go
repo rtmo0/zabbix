@@ -41,6 +41,7 @@ func TestStorageLive(t *testing.T) {
 		var period string
 		var hosts int
 		var writable, passwords bool
+		// Password hashes are readable only through portal_user, never from the users table itself.
 		err = db.QueryRowContext(ctx, `SELECT value_str, (SELECT count(hostid) FROM hosts),
 			has_table_privilege('hosts','UPDATE'), has_column_privilege('users','passwd','SELECT')
 			FROM portal_history_period`).Scan(&period, &hosts, &writable, &passwords)
