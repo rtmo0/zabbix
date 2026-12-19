@@ -43,7 +43,6 @@ class DeploymentTest(unittest.TestCase):
             key = (client / "agent.conf").read_text().split("AgentKey=")[1].splitlines()[0]
             self.assertIn(f"AgentKey={host}:{key}", original)
             self.assertNotIn(secret, (client / "agent.conf").read_text())
-            self.assertNotIn(key, (self.state / "frontend.php").read_text())
             keys.add(key)
         self.assertEqual(len(keys), 2)
         for path in self.state.rglob("*"):

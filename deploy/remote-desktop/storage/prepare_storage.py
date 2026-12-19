@@ -59,23 +59,12 @@ DBUser=zabbix
 DBPassword={owner}
 DBTLSConnect=verify_full
 DBTLSCAFile=/etc/zabbix/storage-postgres.crt""")
-    save(base / "postgres.php", f"""<?php
-$DB['TYPE'] = 'POSTGRESQL';
-$DB['SERVER'] = '127.0.0.1';
-$DB['PORT'] = '15432';
-$DB['DATABASE'] = 'zabbix';
-$DB['USER'] = 'zabbix';
-$DB['PASSWORD'] = '{owner}';
-$DB['ENCRYPTION'] = true;
-$DB['CA_FILE'] = '/etc/zabbix/storage-postgres.crt';
-$DB['VERIFY_HOST'] = true;""")
-
 
 def clickhouse(base):
     ch = base / "ch"
     ch.mkdir()
     save(ch / "admin", secrets.token_hex(32))
-    writer, reader, web = (secrets.token_hex(32) for _ in range(3))
+    writer, reader = secrets.token_hex(32), secrets.token_hex(32)
     with (ch / "schema.sql").open("xb") as sql:
         sql.write(b"CREATE DATABASE IF NOT EXISTS zabbix;\n")
         sql.flush()
@@ -84,9 +73,7 @@ def clickhouse(base):
                            check=True, stdout=sql)
         sql.write(f"""CREATE USER zabbix_writer IDENTIFIED WITH sha256_password BY '{writer}';
 CREATE USER zabbix_reader IDENTIFIED WITH sha256_password BY '{reader}';
-CREATE USER zabbix_web IDENTIFIED WITH sha256_password BY '{web}';
 GRANT SELECT, INSERT ON zabbix.* TO zabbix_writer;
-GRANT SELECT ON zabbix.* TO zabbix_web;
 GRANT SELECT ON zabbix.history TO zabbix_reader;
 GRANT SELECT ON zabbix.history_uint TO zabbix_reader;
 """.encode())
@@ -96,13 +83,6 @@ GRANT SELECT ON zabbix.history_uint TO zabbix_reader;
     params = f"url={url},db=zabbix,username=zabbix_writer,password={writer}"
     save(base / "clickhouse.conf", f"""HistoryProvider=clickhouse;value_types="uint,dbl,str,log,text,json",{params}
 TelemetryProvider=clickhouse;{params}""")
-    save(base / "clickhouse.php", f"""<?php
-$provider = ['provider' => 'clickhouse', 'url' => '{url}', 'db' => 'zabbix',
-    'username' => 'zabbix_web', 'password' => '{web}'];
-$HISTORY_PROVIDERS[] = ['types' => ['uint', 'dbl', 'str', 'log', 'text', 'json']] + $provider;
-$TELEMETRY_PROVIDERS[] = $provider;
-unset($provider);""")
-
 
 def prepare(state):
     os.umask(0o077)

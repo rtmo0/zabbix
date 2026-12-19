@@ -13,10 +13,8 @@ EXTRA_DIST = \
 	README.md \
 	bin \
 	build \
-	ui \
 	include \
-	conf \
-	sass
+	conf
 
 ## "dist-hook" run after the distribution directory is filled, but before the actual tar (or shar) file is created.
 dist-hook:
@@ -56,9 +54,6 @@ dist-hook:
 	rm -rf `find $(top_distdir) -name ".gitignore" -o -name ".gitattributes"`
 	rm -f $(top_distdir)/include/common/config.h
 	rm -f $(top_distdir)/include/common/config.h.in~
-	rm -f $(top_distdir)/ui/conf/zabbix.conf.php
-	rm -rf $(top_distdir)/ui/tests
-	rm -rf $(top_distdir)/sass/img_source
 
 if DBSCHEMA
 dbschema_mysql:
@@ -88,58 +83,6 @@ dbschema_c:
 
 dbschema: dbschema_mysql dbschema_postgresql dbschema_timescaledb dbschema_sqlite3 dbschema_c
 endif
-
-gettext:
-	ui/locale/make_mo.sh
-
-css_theme_blue:
-	sass --no-cache --sourcemap=none sass/stylesheets/sass/blue-theme.scss ui/assets/styles/blue-theme.css
-
-css_theme_blue_classic:
-	sass --no-cache --sourcemap=none sass/stylesheets/sass/blue-classic-theme.scss ui/assets/styles/blue-classic-theme.css
-
-css_theme_dark:
-	sass --no-cache --sourcemap=none sass/stylesheets/sass/dark-theme.scss ui/assets/styles/dark-theme.css
-
-css_theme_dark_blue:
-	sass --no-cache --sourcemap=none sass/stylesheets/sass/dark-blue-theme.scss ui/assets/styles/dark-blue-theme.css
-
-css_theme_dark_classic:
-	sass --no-cache --sourcemap=none sass/stylesheets/sass/dark-classic-theme.scss ui/assets/styles/dark-classic-theme.css
-
-css_hc_light:
-	sass --no-cache --sourcemap=none sass/stylesheets/sass/hc-light.scss ui/assets/styles/hc-light.css
-
-css_hc_dark:
-	sass --no-cache --sourcemap=none sass/stylesheets/sass/hc-dark.scss ui/assets/styles/hc-dark.css
-
-css_images:
-	cp sass/img/browser-sprite.png ui/assets/img/
-	cp sass/apple-touch-icon-120x120-precomposed.png ui/assets/img/
-	cp sass/apple-touch-icon-152x152-precomposed.png ui/assets/img/
-	cp sass/apple-touch-icon-180x180-precomposed.png ui/assets/img/
-	cp sass/apple-touch-icon-76x76-precomposed.png ui/assets/img/
-	cp sass/ms-tile-144x144.png ui/assets/img/
-	cp sass/touch-icon-192x192.png ui/assets/img/
-	cp sass/favicon.ico ui/
-
-icons_build:
-	cd sass/icons && \
-	npm run generate
-	cp sass/icons/dist/_icons.scss sass/stylesheets/sass/base/
-	cp sass/icons/dist/zabbix-icons.svg ui/assets/fonts/
-	cp sass/icons/dist/zabbix-icons.ttf ui/assets/fonts/
-	cp sass/icons/dist/zabbix-icons.woff ui/assets/fonts/
-	cp sass/icons/dist/zabbix-icons.woff2 ui/assets/fonts/
-
-icons_cleanup:
-	cd sass/icons && \
-	npm run cleanup
-
-css: css_theme_blue css_theme_blue_classic css_theme_dark css_theme_dark_blue css_theme_dark_classic css_hc_light css_hc_dark css_images
-
-icons: icons_build css icons_cleanup
-
 
 ## list of modules which should be built with testing suite
 MODULES = \
@@ -218,20 +161,4 @@ build_test_zbxcommon:
 build_test_zbxcommon_clean:
 	cd tests/test_zbxcommon && $(MAKE) clean
 
-sbom: sbom-ui
-
-sbom-ui: ui/sbom.json
-
-ui/sbom.json:
-	(cd ${@D} && \
-		composer CycloneDX:make-sbom --omit=dev --no-interaction \
-		--spec-version=1.4 \
-		--output-reproducible --output-format=JSON --output-file="${@F}")
-
-ui/sbom.xml:
-	(cd ${@D} && \
-		composer CycloneDX:make-sbom --omit=dev --no-interaction \
-		--spec-version=1.4 \
-		--output-reproducible --output-format=XML --output-file="${@F}")
-
-.PHONY: test tests clean modules_build modules_clean sbom sbom-ui
+.PHONY: test tests clean modules_build modules_clean

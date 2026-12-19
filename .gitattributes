@@ -17,4 +17,3 @@
 
 /build-backend.xml -text
 database/elasticsearch/elasticsearch.map -text
-ui/tests/api_json/data/data_test.sql eol=lf

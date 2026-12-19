@@ -59,9 +59,6 @@ def initialize(base, domain, cert, key):
               "TLSCertFile=/etc/zabbix/server.crt\nTLSKeyFile=/etc/zabbix/server.key\n"
               "DeviceKeyFile=/var/lib/zabbix-remote/devices.json\n"
               f"TokenSecret={secret}\n")
-        write(stage / "frontend.php", "<?php\n$REMOTE_DESKTOP = [\n"
-              f"    'gateway_url' => 'wss://{domain}:8443/rdgw/ws',\n"
-              f"    'token_secret' => '{secret}',\n    'token_ttl' => 60\n];\n")
         if storage_only:
             for entry in list(stage.iterdir()):
                 destination = state / entry.name

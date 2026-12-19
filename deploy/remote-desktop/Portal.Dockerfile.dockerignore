@@ -2,9 +2,9 @@
 !src/go/**
 src/go/conf/
 src/go/bin/
-!ui/js/vendor/novnc/**
-!ui/assets/img/studio-mark.svg
 !deploy/remote-desktop/portal/*.json
 !deploy/remote-desktop/portal/*.tsx
 !deploy/remote-desktop/portal/*.html
 !deploy/remote-desktop/portal/*.css
+!deploy/remote-desktop/portal/*.svg
+!deploy/remote-desktop/portal/novnc/**

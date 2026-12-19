@@ -14,7 +14,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=server /portal /portal
 COPY --from=web /app/dist/app.js /srv/app.js
 COPY deploy/remote-desktop/portal/index.html deploy/remote-desktop/portal/app.css /srv/
-COPY ui/js/vendor/novnc/ /srv/novnc/
-COPY ui/assets/img/studio-mark.svg /srv/studio-mark.svg
+COPY deploy/remote-desktop/portal/novnc/ /srv/novnc/
+COPY deploy/remote-desktop/portal/studio-mark.svg /srv/studio-mark.svg
 USER nonroot
 ENTRYPOINT ["/portal"]

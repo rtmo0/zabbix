@@ -6,7 +6,7 @@ APPLICATION_CH = $(APPLICATION) -f storage/application-ch.yaml --profile clickho
 .PHONY: app-build app-pg app-ch app-ps app-stop
 
 app-build:
-	$(APPLICATION) build server web
+	$(APPLICATION) build server
 
 app-pg: app-build
 	@test -s state/storage/pg/05-reader.sql
@@ -20,7 +20,7 @@ app-ps:
 	$(APPLICATION_CH) ps
 
 app-stop:
-	$(APPLICATION_CH) stop agent web server
+	$(APPLICATION_CH) stop agent server
 
 STACK = docker compose -f compose.yaml -f portal.yaml -f storage/portal.yaml
 .PHONY: storage-init storage-pg storage-ch storage-down portal-pg portal-ch

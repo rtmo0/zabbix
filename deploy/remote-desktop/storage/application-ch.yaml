@@ -5,6 +5,3 @@ services:
         condition: service_healthy
     volumes:
       - ../state/storage/clickhouse.conf:/bootstrap/clickhouse.conf:ro
-  web:
-    volumes:
-      - ../state/storage/clickhouse.php:/bootstrap/clickhouse.php:ro

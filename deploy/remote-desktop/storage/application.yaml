@@ -32,25 +32,3 @@ services:
     volumes:
       - ./agent.conf:/etc/zabbix/agent.conf:ro
     restart: unless-stopped
-  web:
-    image: zabbix-local-web:dev
-    build:
-      context: ../../..
-      dockerfile: deploy/remote-desktop/storage/Web.Dockerfile
-    depends_on:
-      server:
-        condition: service_started
-    networks: [backend]
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:18080:80"
-    tmpfs:
-      - /run/zabbix
-    volumes:
-      - ../state/storage/postgres.php:/bootstrap/postgres.php:ro
-      - ../state/storage/pg/server.crt:/bootstrap/postgres.crt:ro
-    healthcheck:
-      test: ["CMD", "php", "-r", "exit(str_contains((string)file_get_contents('http://127.0.0.1/index.php'), 'name=\"password\"') ? 0 : 1);"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
