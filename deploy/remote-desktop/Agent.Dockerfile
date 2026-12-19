@@ -1,6 +1,6 @@
 FROM golang:1.25-bookworm AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    autoconf automake libtool libpcre2-dev libssl-dev pkg-config && rm -rf /var/lib/apt/lists/*
+    autoconf automake libtool libpcre2-dev libssl-dev zlib1g-dev pkg-config && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 RUN autoreconf -fi && ./configure --enable-agent2 --with-openssl --sysconfdir=/etc/zabbix \
