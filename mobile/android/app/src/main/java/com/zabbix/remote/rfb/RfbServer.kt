@@ -239,8 +239,6 @@ class RfbServer(
                 sent = frame.pixels
                 sentSeq = frame.seq
                 if (changed) {
-                    // Do not clear `requested` here: a request that arrived during the send
-                    // must stay pending, otherwise noVNC waits forever and the image freezes.
                     lastSend = System.currentTimeMillis()
                 } else {
                     pend(full) // nothing changed: the client keeps waiting for an update

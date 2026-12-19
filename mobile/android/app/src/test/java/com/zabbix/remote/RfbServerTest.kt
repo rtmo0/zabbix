@@ -112,7 +112,7 @@ class RfbServerTest {
         }
     }
 
-    @Test
+    @Test(timeout = 20000)
     fun requestArrivingDuringFlushIsNotLost() {
         val source = Changing()
         val serverIn = PipedInputStream(1 shl 16)
