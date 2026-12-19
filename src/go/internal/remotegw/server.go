@@ -45,9 +45,10 @@ type Server struct {
 	agentKeys map[string][]byte
 	tlsConfig *tls.Config
 
-	agents *registry
-	nonces *nonceStore
-	slots  chan struct{} // MaxSessions semaphore
+	agents  *registry
+	devices *deviceKeyStore
+	nonces  *nonceStore
+	slots   chan struct{} // MaxSessions semaphore
 
 	closing   chan struct{}
 	closeOnce sync.Once
@@ -71,6 +72,12 @@ func New(opts Options) (*Server, error) {
 	}
 
 	s := newServer(opts)
+
+	s.devices, err = openDeviceKeyStore(opts.DeviceKeyFile)
+	if err != nil {
+		return nil, err
+	}
+
 	s.tlsConfig = &tls.Config{
 		Certificates: []tls.Certificate{cert},
 		MinVersion:   tls.VersionTLS12,
@@ -91,6 +98,7 @@ func newServer(opts Options) *Server {
 		secret:       []byte(opts.TokenSecret),
 		agentKeys:    keys,
 		agents:       newRegistry(),
+		devices:      newDeviceKeyStore(""),
 		nonces:       newNonceStore(),
 		slots:        make(chan struct{}, opts.MaxSessions),
 		closing:      make(chan struct{}),
@@ -200,6 +208,13 @@ func (s *Server) serveAgent(conn net.Conn) {
 
 	hello, err := s.agentHandshake(conn)
 	close(handshakeDone)
+	if errors.Is(err, errEnrolled) {
+		// Enrollment finished: the device reconnects with its new key.
+		conn.Close() //nolint:errcheck,gosec // done
+
+		return
+	}
+
 	if err != nil {
 		log.Warningf("rejected agent connection from %s: %s", addr, err)
 		conn.Close() //nolint:errcheck,gosec // rejected
@@ -218,6 +233,7 @@ func (s *Server) serveAgent(conn net.Conn) {
 	a := &agentConn{
 		host:        hello.Host,
 		version:     hello.Version,
+		kind:        clientKind(hello),
 		addr:        addr,
 		connectedAt: s.now(),
 		session:     session,
@@ -270,7 +286,11 @@ func (s *Server) agentHandshake(conn net.Conn) (*remotedesktop.Hello, error) {
 	var reject string
 
 	switch {
-	case len(s.agentKeys[hello.Host]) == 0 || subtle.ConstantTimeCompare([]byte(hello.AgentKey), s.agentKeys[hello.Host]) != 1:
+	case hello.Type != "" && hello.Type != remotedesktop.ClientAgent && hello.Type != remotedesktop.ClientAndroid:
+		reject = "unsupported client type"
+	case hello.EnrollToken != "":
+		return nil, s.enroll(conn, &hello)
+	case !s.authenticated(&hello):
 		reject = "authentication failed"
 	case hello.Version != remotedesktop.ProtocolVersion:
 		reject = "unsupported protocol version"
@@ -297,6 +317,79 @@ func (s *Server) agentHandshake(conn net.Conn) (*remotedesktop.Hello, error) {
 
 	return &hello, nil
 }
+
+// authenticated checks the key of the host: a static AgentKey for agents, an enrolled device key
+// for mobile devices. The two never mix.
+func (s *Server) authenticated(hello *remotedesktop.Hello) bool {
+	if hello.Type == remotedesktop.ClientAndroid {
+		return s.devices.check(hello.Host, hello.AgentKey)
+	}
+
+	return len(s.agentKeys[hello.Host]) != 0 &&
+		subtle.ConstantTimeCompare([]byte(hello.AgentKey), s.agentKeys[hello.Host]) == 1
+}
+
+func clientKind(hello *remotedesktop.Hello) string {
+	if hello.Type == "" {
+		return remotedesktop.ClientAgent
+	}
+
+	return hello.Type
+}
+
+// enroll handles a Hello with EnrollToken: it verifies the one-time token, issues the device key
+// and answers with it. It returns errEnrolled after a successful enrollment, another error otherwise.
+func (s *Server) enroll(conn net.Conn, hello *remotedesktop.Hello) error {
+	reject := func(reason string) error {
+		_ = remotedesktop.WriteFrame(conn, remotedesktop.Response{Status: remotedesktop.StatusError, Error: reason})
+
+		return errs.Errorf("enrollment rejected: %s", reason)
+	}
+
+	now := s.now()
+
+	switch {
+	case hello.Type != remotedesktop.ClientAndroid:
+		return reject("enrollment is for mobile devices only")
+	case !s.devices.enabled():
+		return reject("enrollment is disabled")
+	case hello.Version != remotedesktop.ProtocolVersion:
+		return reject("unsupported protocol version")
+	}
+
+	p, err := remotedesktop.VerifyEnroll(hello.EnrollToken, s.secret, now)
+	if err != nil {
+		return reject("invalid enrollment token")
+	}
+
+	if len(p.Host) > maxHostNameLength || strings.ContainsAny(p.Host, "\r\n") || len(s.agentKeys[p.Host]) != 0 {
+		return reject("invalid host name")
+	}
+
+	// The token is spent in the same persisted write that stores the key, so a restart of the
+	// gateway cannot make an already used token valid again.
+	key, err := s.devices.issue(p.Host, p.Nonce, p.Exp, now)
+	if errors.Is(err, errTokenUsed) {
+		return reject("token already used")
+	}
+
+	if err != nil {
+		log.Errf("cannot issue device key for host %q: %s", p.Host, err)
+
+		return reject("internal error")
+	}
+
+	err = remotedesktop.WriteFrame(conn, remotedesktop.Response{Status: remotedesktop.StatusOK, DeviceKey: key})
+	if err != nil {
+		return err
+	}
+
+	log.Infof("device %q enrolled by user %q", p.Host, p.Username)
+
+	return errEnrolled
+}
+
+var errEnrolled = errors.New("enrolled")
 
 // yamuxLog sends yamux internal messages to the debug log.
 type yamuxLog struct {

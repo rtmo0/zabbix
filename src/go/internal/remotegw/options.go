@@ -30,7 +30,8 @@ type Options struct {
 	ListenAgents   string   `conf:"optional,default=:10060"`
 	TLSCertFile    string   `conf:"nonempty"`
 	TLSKeyFile     string   `conf:"nonempty"`
-	AgentKey       []string `conf:"nonempty"`
+	AgentKey       []string `conf:"optional"`
+	DeviceKeyFile  string   `conf:"optional"`
 	ListenWeb      string   `conf:"optional,default=127.0.0.1:10061"`
 	TokenSecret    string   `conf:"nonempty"`
 	MaxSessions    int      `conf:"optional,range=1:1000,default=10"`
@@ -51,8 +52,8 @@ func (o *Options) Validate() error {
 		return errs.New("ListenWeb must not be empty")
 	case o.TLSCertFile == "" || o.TLSKeyFile == "":
 		return errs.New("TLSCertFile and TLSKeyFile are mandatory")
-	case len(o.AgentKey) == 0:
-		return errs.New("at least one AgentKey is required")
+	case len(o.AgentKey) == 0 && o.DeviceKeyFile == "":
+		return errs.New("at least one AgentKey or DeviceKeyFile is required")
 	case len(o.TokenSecret) < minTokenSecretLen:
 		return errs.Errorf("TokenSecret must be at least %d characters long", minTokenSecretLen)
 	}

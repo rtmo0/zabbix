@@ -119,6 +119,14 @@ type fakeAgent struct {
 func (e *testEnv) connectAgent(t *testing.T, host, key string, vnc func(net.Conn)) (*fakeAgent, remotedesktop.Response) {
 	t.Helper()
 
+	return e.connectHello(t, remotedesktop.Hello{Host: host, AgentKey: key, Version: remotedesktop.ProtocolVersion}, vnc)
+}
+
+func (e *testEnv) connectHello(t *testing.T, hello remotedesktop.Hello, vnc func(net.Conn)) (*fakeAgent, remotedesktop.Response) {
+	t.Helper()
+
+	host := hello.Host
+
 	gwSide, agentSide := net.Pipe()
 	done := make(chan struct{})
 
@@ -131,9 +139,7 @@ func (e *testEnv) connectAgent(t *testing.T, host, key string, vnc func(net.Conn
 		e.s.serveAgent(gwSide)
 	}()
 
-	err := remotedesktop.WriteFrame(agentSide, remotedesktop.Hello{
-		Host: host, AgentKey: key, Version: remotedesktop.ProtocolVersion,
-	})
+	err := remotedesktop.WriteFrame(agentSide, hello)
 	if err != nil {
 		t.Fatal(err)
 	}

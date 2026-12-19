@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +24,7 @@ import (
 
 const cookieName = "__Host-zabbix-portal"
 const lifetime = 30 * time.Minute
+const enrollLifetime = 15 * time.Minute
 
 var validID = regexp.MustCompile("^[1-9][0-9]{0,19}$")
 
@@ -35,6 +37,7 @@ type portal struct {
 	store    *store
 	origin   string
 	secret   []byte
+	gateway  string // host:port of the gateway agent listener, given to mobile devices
 	mu       sync.Mutex
 	sessions map[string]entry
 }
@@ -75,6 +78,7 @@ func (p *portal) handler(root string) http.Handler {
 	mux.HandleFunc("POST /api/computers", p.authenticated)
 	mux.HandleFunc("POST /api/monitor", p.authenticated)
 	mux.HandleFunc("POST /api/connect", p.authenticated)
+	mux.HandleFunc("POST /api/mobile/enroll", p.authenticated)
 	mux.Handle("GET /", http.FileServer(http.Dir(root)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -181,11 +185,17 @@ func (p *portal) authenticated(w http.ResponseWriter, r *http.Request) {
 		Mode   string
 	}
 	connect := r.URL.Path == "/api/connect"
-	if connect && (json.NewDecoder(r.Body).Decode(&in) != nil || !validID.MatchString(in.HostID) || (in.Mode != rd.ModeView && in.Mode != rd.ModeControl)) {
+	enroll := r.URL.Path == "/api/mobile/enroll"
+	if (connect || enroll) && (json.NewDecoder(r.Body).Decode(&in) != nil || !validID.MatchString(in.HostID) || (connect && in.Mode != rd.ModeView && in.Mode != rd.ModeControl)) {
 		w.WriteHeader(400)
 		return
 	}
-	user, hosts, err := p.computers(r.Context(), e.session, in.HostID)
+	// The kind is resolved from all of the host's tags, so a host tagged with both kinds stays a
+	// computer everywhere; enrollment then insists on a mobile one.
+	if enroll {
+		in.Mode = rd.ModeControl
+	}
+	user, hosts, err := p.computers(r.Context(), e.session, in.HostID, "")
 	if err != nil {
 		if errors.Is(err, errDenied) {
 			w.WriteHeader(403)
@@ -201,14 +211,18 @@ func (p *portal) authenticated(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	if !connect {
+	if !connect && !enroll {
 		json.NewEncoder(w).Encode(params{"username": user.Username, "computers": hosts, "pages": user.Pages, "expires": e.expires.Unix()})
 		return
 	}
-	allowed := len(hosts) == 1 && ((in.Mode == rd.ModeView && hosts[0].View) || (in.Mode == rd.ModeControl && hosts[0].Control))
+	allowed := len(hosts) == 1 && (!enroll || hosts[0].Kind == kindMobile) && ((in.Mode == rd.ModeView && hosts[0].View) || (in.Mode == rd.ModeControl && hosts[0].Control))
 	slog.Info("remote desktop request", "userid", user.ID, "username", user.Username, "hostid", in.HostID, "mode", in.Mode, "allowed", allowed)
 	if !allowed {
 		w.WriteHeader(403)
+		return
+	}
+	if enroll {
+		p.enroll(w, user, hosts[0])
 		return
 	}
 	token, err := rd.Sign(&rd.TokenPayload{HostID: in.HostID, Host: hosts[0].Host, UserID: user.ID, Username: user.Username, Mode: in.Mode, Exp: time.Now().Add(30 * time.Second).Unix(), Nonce: random()}, p.secret)
@@ -218,6 +232,24 @@ func (p *portal) authenticated(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewEncoder(w).Encode(params{"token": token})
 }
+
+// Enrollment hands a mobile device a one-time token to exchange for its own key at the gateway.
+// It needs the control right on the host, as it lets a device act as that host.
+func (p *portal) enroll(w http.ResponseWriter, user identity, h computer) {
+	if p.gateway == "" {
+		http.Error(w, "enrollment is not configured: PORTAL_GATEWAY_AGENTS is empty", 500)
+		return
+	}
+	exp := time.Now().Add(enrollLifetime)
+	token, err := rd.SignEnroll(&rd.EnrollPayload{HostID: h.ID, Host: h.Host, UserID: user.ID, Username: user.Username, Exp: exp.Unix(), Nonce: random()}, p.secret)
+	if err != nil {
+		w.WriteHeader(500)
+		return
+	}
+	q := url.Values{"gw": {p.gateway}, "host": {h.Host}, "token": {token}}
+	json.NewEncoder(w).Encode(params{"token": token, "gateway": p.gateway, "expires": exp.Unix(), "payload": "zabbix-mobile://enroll?" + q.Encode()})
+}
+
 func main() {
 	origin := os.Getenv("PORTAL_ORIGIN")
 	endpoint := os.Getenv("ZABBIX_API")
@@ -234,7 +266,11 @@ func main() {
 	if err != nil || len(strings.TrimSpace(string(secret))) < 32 {
 		log.Fatal("missing or short token secret")
 	}
-	p := &portal{api: api{endpoint, &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, origin: origin, secret: []byte(strings.TrimSpace(string(secret))), sessions: make(map[string]entry)}
+	gateway := os.Getenv("PORTAL_GATEWAY_AGENTS")
+	if _, port, err := net.SplitHostPort(gateway); gateway != "" && (err != nil || port == "" || strings.ContainsAny(gateway, "/?#@ ")) {
+		log.Fatal("PORTAL_GATEWAY_AGENTS must be host:port")
+	}
+	p := &portal{gateway: gateway, api: api{endpoint, &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, origin: origin, secret: []byte(strings.TrimSpace(string(secret))), sessions: make(map[string]entry)}
 	if path := os.Getenv("PORTAL_DB_FILE"); path != "" {
 		p.store, err = openStore(path)
 		if err != nil {

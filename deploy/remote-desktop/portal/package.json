@@ -5,6 +5,7 @@
     "build": "tsc --noEmit --strict --skipLibCheck --target es2022 --moduleResolution bundler --module esnext --jsx react-jsx app.tsx && esbuild app.tsx --jsx=automatic --bundle --minify --outfile=dist/app.js"
   },
   "dependencies": {
+    "qrcode-generator": "2.0.4",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },

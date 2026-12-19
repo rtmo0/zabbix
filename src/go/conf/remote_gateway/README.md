@@ -63,6 +63,17 @@ View requires read access to the host. Control requires read-write access.
 Open the remote desktop from the host menu and enter the VNC password when prompted.
 Only password authentication is supported by this prompt.
 
+## Mobile devices (Android)
+
+Phones enrol themselves from the portal (QR) instead of a static `AgentKey`. Set in the gateway config:
+
+    DeviceKeyFile=/var/lib/zabbix/remote_gateway/devices.json
+
+The file is created and updated by the gateway (atomic write); it holds only SHA-256 hashes of the device keys.
+`AgentKey` becomes optional, but at least one of `AgentKey` / `DeviceKeyFile` is required. The portal needs
+`PORTAL_GATEWAY_AGENTS=<public host:port of the agent listener>` (it goes into the enrollment QR). To revoke a device,
+remove its entry from `DeviceKeyFile` and restart the gateway. Details: `docs/mobile-devices.md`.
+
 ## VNC server on the target computers
 
 The Zabbix agent 2 plugin connects to the VNC server on the same computer, so the VNC server must listen on

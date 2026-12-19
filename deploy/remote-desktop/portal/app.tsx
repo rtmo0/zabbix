@@ -1,8 +1,10 @@
-import {useEffect, useRef, useState, FormEvent} from 'react';
+import {useEffect, useMemo, useRef, useState, FormEvent} from 'react';
 import {createRoot} from 'react-dom/client';
+import qrcode from 'qrcode-generator';
 import {Links, Monitor, Pages, Scope, titles} from './monitor';
 
-type Computer = {hostid: string; name: string; host: string; view: boolean; control: boolean};
+type Computer = {hostid: string; name: string; host: string; view: boolean; control: boolean; kind: 'computer' | 'mobile'};
+type Enrollment = {payload: string; expires: number};
 type Account = {username: string; computers: Computer[]; pages: Pages; expires: number};
 type Mode = 'view' | 'control';
 type Target = {pc: Computer; mode: Mode};
@@ -63,7 +65,9 @@ function Desktop({target, close}: {target: Target; close: () => void}) {
         remote.current = null;
         setConnected(false);
         setPassword(false);
-        setStatus(failure || 'Соединение закрыто. Проверьте агент и подтверждение на компьютере.');
+        setStatus(failure || (pc.kind === 'mobile'
+          ? 'Соединение закрыто. Запустите сеанс в приложении на телефоне и подтвердите его на экране.'
+          : 'Соединение закрыто. Проверьте агент и подтверждение на компьютере.'));
       }, {signal});
     }
     open().catch(error => {
@@ -91,12 +95,66 @@ function Desktop({target, close}: {target: Target; close: () => void}) {
   </section>;
 }
 
+// QR code of the enrollment link, drawn as SVG (no external requests; the link holds a one-time token).
+function Qr({text}: {text: string}) {
+  // Built once per payload (the dialog re-renders every second); an oversized payload must not blank the page.
+  const path = useMemo(() => {
+    try {
+      const code = qrcode(0, 'L');
+      code.addData(text, 'Byte');
+      code.make();
+      const n = code.getModuleCount();
+      const cells: string[] = [];
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (code.isDark(y, x)) cells.push(`M${x + 4} ${y + 4}h1v1h-1z`);
+      return {n, d: cells.join('')};
+    } catch {
+      return null;
+    }
+  }, [text]);
+  if (!path) return <p role="alert">Не удалось построить QR-код: данные регистрации слишком длинные.</p>;
+  return <svg role="img" aria-label="QR-код регистрации устройства" viewBox={`0 0 ${path.n + 8} ${path.n + 8}`} width="260" height="260"
+    shapeRendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d={path.d} fill="#000"/></svg>;
+}
+
+function Enroll({pc, close}: {pc: Computer; close: () => void}) {
+  const [data, setData] = useState<Enrollment | null>(null);
+  const [error, setError] = useState('');
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    request<Enrollment>('mobile/enroll', {hostid: pc.hostid}, controller.signal)
+      .then(setData, e => { if (!controller.signal.aborted) setError((e as Error).message); });
+    return () => controller.abort();
+  }, [pc]);
+  useEffect(() => {
+    if (!data) return;
+    const tick = () => setLeft(Math.max(0, data.expires * 1000 - Date.now()));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [data]);
+  const expired = !!data && left <= 0;
+  return <section className="card overlay" aria-label="Регистрация устройства">
+    <h1>Регистрация: {pc.name || pc.host}</h1>
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <p role="status">Создаём код…</p>}
+    {data && !expired && <>
+      <Qr text={data.payload}/>
+      <small>Отсканируйте камерой телефона с установленным приложением. Код одноразовый, действует ещё
+        {' '}{Math.floor(left / 60000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')}. Не передавайте его другим.</small>
+    </>}
+    {expired && <p role="alert">Код истёк. Закройте окно и создайте новый.</p>}
+    <button onClick={close}>Закрыть</button>
+  </section>;
+}
+
 function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState<Target | null>(null);
+  const [enrolling, setEnrolling] = useState<Computer | null>(null);
   const [scope, open] = useState<Scope>({page:'computers'});
   async function load(login?: object, initial = false) {
     setBusy(true); setError('');
@@ -121,12 +179,12 @@ function App() {
   useEffect(() => {
     if (!account) return;
     const timeout = setTimeout(() => {
-      setTarget(null); setAccount(null); setError('Сеанс завершён. Войдите снова.');
+      setTarget(null); setEnrolling(null); setAccount(null); setError('Сеанс завершён. Войдите снова.');
     }, Math.min(1800000, Math.max(0, account.expires * 1000 - Date.now())));
     return () => clearTimeout(timeout);
   }, [account]);
   async function logout() {
-    setTarget(null); setAccount(null); setBusy(true); setQuery('');
+    setTarget(null); setEnrolling(null); setAccount(null); setBusy(true); setQuery('');
     try { await request('logout'); }
     catch { setError('Сервер не подтвердил выход. Закройте браузер.'); }
     finally { setBusy(false); }
@@ -160,17 +218,19 @@ function App() {
       </nav>
       {scope.page !== 'computers' ? <Monitor key={scope.page + (scope.host?.hostid || '')}
         pages={account.pages} scope={scope} open={open} request={request}/> : <section className="list">
-      <h1>Компьютеры <small>{visible.length}</small></h1>
+      <h1>Компьютеры и устройства <small>{visible.length}</small></h1>
       <div className="toolbar"><input type="search" aria-label="Поиск" placeholder="Поиск по имени или хосту"
         value={query} onChange={e => setQuery(e.target.value)}/>
         <button disabled={busy} onClick={() => load()}>Обновить</button></div>
-      {!visible.length && <p>{query ? 'Совпадений нет.' : 'Нет доступных компьютеров. Проверьте тег device=computer и права роли.'}</p>}
-      {visible.map(pc => <article key={pc.hostid}><div><strong>{pc.name || pc.host}</strong><small>{pc.host}</small></div>
+      {!visible.length && <p>{query ? 'Совпадений нет.' : 'Нет доступных устройств. Проверьте тег device=computer или device=mobile и права роли.'}</p>}
+      {visible.map(pc => <article key={pc.hostid}><div><strong>{pc.name || pc.host}</strong><small>{pc.host}{pc.kind === 'mobile' && ' · Android'}</small></div>
         {!busy && <Links host={{hostid:pc.hostid, name:pc.name || pc.host}} pages={account.pages} open={open}/>}
+        {pc.kind === 'mobile' && pc.control && <button disabled={busy} onClick={() => setEnrolling(pc)}>Зарегистрировать</button>}
         {pc.view && <button disabled={busy} onClick={() => setTarget({pc, mode:'view'})}>Просмотр</button>}
         {pc.control && <button disabled={busy} className="primary" onClick={() => setTarget({pc, mode:'control'})}>Управление</button>}
       </article>)}
-    </section>}</>}
+    </section>}
+    {enrolling && <Enroll pc={enrolling} close={() => setEnrolling(null)}/>}</>}
   </>;
 }
 

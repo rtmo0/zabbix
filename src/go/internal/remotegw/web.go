@@ -125,7 +125,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	sessionID := newSessionID()
 
-	stream, err := openSession(agent, sessionID)
+	stream, err := openSession(agent, sessionID, p.Mode)
 	if err != nil {
 		log.Warningf("cannot open session %s to host %q for user %q: %s", sessionID, p.Host, p.Username, err)
 		http.Error(w, "cannot connect to host", http.StatusBadGateway)
@@ -169,13 +169,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 }
 
 // openSession opens a stream to the agent and requests a VNC session on it.
-func openSession(agent *agentConn, sessionID string) (net.Conn, error) {
+func openSession(agent *agentConn, sessionID, mode string) (net.Conn, error) {
 	stream, err := agent.session.Open()
 	if err != nil {
 		return nil, errs.Wrap(err, "failed to open stream")
 	}
 
-	err = requestSession(stream, sessionID)
+	err = requestSession(stream, sessionID, mode)
 	if err != nil {
 		stream.Close() //nolint:errcheck,gosec // failed
 
@@ -185,7 +185,7 @@ func openSession(agent *agentConn, sessionID string) (net.Conn, error) {
 	return stream, nil
 }
 
-func requestSession(stream net.Conn, sessionID string) error {
+func requestSession(stream net.Conn, sessionID, mode string) error {
 	err := stream.SetDeadline(time.Now().Add(handshakeTimeout))
 	if err != nil {
 		return errs.Wrap(err, "failed to set deadline")
@@ -194,6 +194,7 @@ func requestSession(stream net.Conn, sessionID string) error {
 	err = remotedesktop.WriteFrame(stream, remotedesktop.SessionRequest{
 		SessionID: sessionID,
 		Target:    remotedesktop.TargetVNC,
+		Mode:      mode,
 	})
 	if err != nil {
 		return err

@@ -26,6 +26,7 @@ type computer struct {
 	Name    string `json:"name"`
 	View    bool   `json:"view"`
 	Control bool   `json:"control"`
+	Kind    string `json:"kind"`
 }
 type rule struct {
 	Name   string
@@ -116,7 +117,38 @@ func (a api) access(ctx context.Context, s session) (identity, error) {
 	return user, nil
 }
 
-func (p *portal) computers(ctx context.Context, s session, only string) (identity, []computer, error) {
+// Device kinds a remote session can target (the value of the host tag device=...).
+const (
+	kindComputer = "computer"
+	kindMobile   = "mobile"
+)
+
+// kinds returns the device kinds selected by kind: "" means every remote-capable kind.
+func kinds(kind string) []string {
+	if kind == "" {
+		return []string{kindComputer, kindMobile}
+	}
+	return []string{kind}
+}
+
+// pickKind returns the kind of a host from its device tags. A host tagged with several kinds is
+// treated as a computer, so one host never shows up twice or switches kind between requests.
+func pickKind(tags []string, want []string) string {
+	for _, k := range []string{kindComputer, kindMobile} {
+		for _, w := range want {
+			for _, t := range tags {
+				if t == k && w == k {
+					return k
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// computers lists remote-capable hosts of the given kind ("" = computers and mobile devices) that the
+// user may view or control. Each result carries its kind.
+func (p *portal) computers(ctx context.Context, s session, only, kind string) (identity, []computer, error) {
 	a := p.api
 	user, err := a.access(ctx, s)
 	if err != nil {
@@ -136,9 +168,14 @@ func (p *portal) computers(ctx context.Context, s session, only string) (identit
 		return user, result, nil
 	}
 	if p.store != nil {
-		return p.store.computers(ctx, s, user, only, view, control)
+		return p.store.computers(ctx, s, user, only, kind, view, control)
 	}
-	query := params{"output": []string{"hostid", "host", "name"}, "selectTags": []string{"tag", "value"}, "tags": []params{{"tag": "device", "value": "computer", "operator": 1}}, "sortfield": "name"}
+	want := kinds(kind)
+	filters := []params{}
+	for _, k := range want {
+		filters = append(filters, params{"tag": "device", "value": k, "operator": 1})
+	}
+	query := params{"output": []string{"hostid", "host", "name"}, "selectTags": []string{"tag", "value"}, "tags": filters, "evaltype": 2, "sortfield": "name"}
 	if only != "" {
 		query["hostids"] = []string{only}
 	}
@@ -166,14 +203,18 @@ func (p *portal) computers(ctx context.Context, s session, only string) (identit
 		if h.ID == "" || h.Host == "" || (only != "" && h.ID != only) {
 			continue
 		}
+		var tags []string
 		for _, tag := range h.Tags {
-			if tag.Tag == "device" && tag.Value == "computer" {
-				h.View = view
-				h.Control = control && writable[h.ID]
-				if h.View || h.Control {
-					result = append(result, h.computer)
-				}
-				break
+			if tag.Tag == "device" {
+				tags = append(tags, tag.Value)
+			}
+		}
+		if k := pickKind(tags, want); k != "" {
+			h.Kind = k
+			h.View = view
+			h.Control = control && writable[h.ID]
+			if h.View || h.Control {
+				result = append(result, h.computer)
 			}
 		}
 	}

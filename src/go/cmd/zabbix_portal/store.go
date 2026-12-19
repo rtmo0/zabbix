@@ -214,30 +214,37 @@ func (r *reader) scope() (string, []any) {
  WHERE ug.userid=? AND p.permission IN (2,3) AND h.status IN (0,1) AND h.flags IN (0,4)) `, []any{r.user.ID}
 }
 
-func (st *store) computers(ctx context.Context, s session, user identity, only string, view, control bool) (identity, []computer, error) {
+func (st *store) computers(ctx context.Context, s session, user identity, only, kind string, view, control bool) (identity, []computer, error) {
 	r, err := st.begin(ctx, s, user, "host.get")
 	if err != nil {
 		return user, nil, err
 	}
 	defer r.tx.Rollback()
 	query, args := r.scope()
-	query += `SELECT DISTINCT v.hostid,v.host,v.name,v.perm,t.tag,t.value FROM visible v JOIN host_tag t ON t.hostid=v.hostid WHERE t.tag='device' AND t.value='computer'`
+	query += `SELECT DISTINCT v.hostid,v.host,v.name,v.perm,t.tag,t.value FROM visible v JOIN host_tag t ON t.hostid=v.hostid WHERE t.tag='device' AND t.value IN (?,?)`
+	want := kinds(kind)
+	args = append(args, want[0], want[len(want)-1])
 	if only != "" {
 		query += " AND v.hostid=?"
 		args = append(args, only)
 	}
-	rows, err := r.query(query+" ORDER BY v.name,v.hostid", args...)
+	rows, err := r.query(query+" ORDER BY v.name,v.hostid,t.value", args...)
 	if err != nil {
 		return user, nil, err
 	}
 	out := []computer{}
+	seen := map[string]bool{}
 	for _, row := range rows {
-		if row["tag"] != "device" || row["value"] != "computer" {
+		value, _ := row["value"].(string)
+		id, _ := row["hostid"].(string)
+		if row["tag"] != "device" || (value != want[0] && value != want[len(want)-1]) || seen[id] {
 			continue
 		}
+		// Rows are sorted by tag value, so a host tagged with both kinds is a computer.
+		seen[id] = true
 		write := control && row["perm"] == "3"
 		if view || write {
-			out = append(out, computer{ID: row["hostid"].(string), Name: row["name"].(string), Host: row["host"].(string), View: view, Control: write})
+			out = append(out, computer{ID: id, Name: row["name"].(string), Host: row["host"].(string), View: view, Control: write, Kind: value})
 		}
 	}
 	return user, out, nil

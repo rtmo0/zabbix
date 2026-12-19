@@ -105,14 +105,37 @@ func TestStoreAccess(t *testing.T) {
 	read(filter{Page: "hosts", Search: "%"}, 1)
 	read(filter{Page: "hosts", Search: "' OR 1=1 --"}, 0)
 	read(filter{Page: "hosts", Host: "3"}, 0)
-	_, pcs, err := st.computers(ctx, s, u, "", true, true)
+	_, pcs, err := st.computers(ctx, s, u, "", "computer", true, true)
 	if err != nil || len(pcs) != 2 || pcs[0].Control || !pcs[1].Control {
 		t.Fatal(pcs, err)
 	}
-	_, pcs, err = st.computers(ctx, s, u, "1", false, true)
+	_, pcs, err = st.computers(ctx, s, u, "1", "computer", false, true)
 	if err != nil || len(pcs) != 0 {
 		t.Fatal("read-only host allowed control")
 	}
+	change("INSERT INTO hosts VALUES(5,'Phone','phone',0,0,0); INSERT INTO host_hgset VALUES(5,12); INSERT INTO host_tag VALUES(5,'device','mobile'),(1,'device','mobile')")
+	// Mobile devices: listed with their kind, permissions as for computers, host tagged both ways is a computer.
+	_, all, err := st.computers(ctx, s, u, "", "", true, true)
+	if err != nil || len(all) != 3 || all[0].Kind != "computer" || all[1].Kind != "computer" || all[2].Kind != "mobile" || all[2].Host != "phone" || !all[2].Control {
+		t.Fatal(all, err)
+	}
+	_, phones, err := st.computers(ctx, s, u, "", "mobile", true, true)
+	if err != nil || len(phones) != 2 {
+		t.Fatal("mobile filter", phones, err)
+	}
+	_, phones, err = st.computers(ctx, s, u, "5", "mobile", true, false)
+	if err != nil || len(phones) != 1 || phones[0].Control || !phones[0].View {
+		t.Fatal("mobile view-only", phones, err)
+	}
+	_, phones, err = st.computers(ctx, s, u, "3", "mobile", true, true)
+	if err != nil || len(phones) != 0 {
+		t.Fatal("computer returned as mobile", phones, err)
+	}
+	_, none, err := st.computers(ctx, s, u, "5", "", false, false)
+	if err != nil || len(none) != 0 {
+		t.Fatal("no rights must give no hosts", none, err)
+	}
+	change("DELETE FROM hosts WHERE hostid=5; DELETE FROM host_hgset WHERE hostid=5; DELETE FROM host_tag WHERE tag='device' AND value='mobile'")
 	metrics := read(filter{Page: "latest", Host: "1"}, 2)
 	if metrics[0]["lastvalue"] != "7.5" || metrics[1]["lastvalue"] != "18446744073709551615" {
 		t.Fatal(metrics)

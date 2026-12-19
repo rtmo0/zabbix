@@ -26,6 +26,12 @@ package remotedesktop
 //     answers with a Response frame. After "ok" the stream carries raw RFB bytes both ways
 //     until either side closes it.
 //
+// Mobile devices (Hello.Type "android") use the same protocol. A device is enrolled once with a
+// Hello that carries EnrollToken instead of AgentKey: the gateway answers with the device key in
+// Response.DeviceKey and closes the connection. Later connections authenticate with that key.
+// SessionRequest.Mode carries the session mode confirmed by the gateway (the operator token is
+// verified by the gateway only); the device must enforce it too.
+//
 // The agent never opens streams; the gateway resets any stream the agent opens.
 //
 // Frame: 4-byte big-endian unsigned payload length followed by a JSON payload of that length,
@@ -51,6 +57,10 @@ const (
 	// MinAgentKeyLength is the minimum length of the shared agent key.
 	MinAgentKeyLength = 16
 
+	// ClientAgent and ClientAndroid are values of Hello.Type; empty means ClientAgent.
+	ClientAgent   = "agent"
+	ClientAndroid = "android"
+
 	// StatusOK and StatusError are values of Response.Status.
 	StatusOK    = "ok"
 	StatusError = "error"
@@ -68,18 +78,26 @@ type Hello struct {
 	Host     string `json:"host"`
 	AgentKey string `json:"agent_key"`
 	Version  int    `json:"version"`
+	// Type is the client type, ClientAgent if empty.
+	Type string `json:"type,omitempty"`
+	// EnrollToken is set instead of AgentKey to enroll a new mobile device.
+	EnrollToken string `json:"enroll_token,omitempty"`
 }
 
 // SessionRequest is the first frame the gateway writes to a new stream.
 type SessionRequest struct {
 	SessionID string `json:"session_id"`
 	Target    string `json:"target"`
+	// Mode is the session mode (ModeView or ModeControl) confirmed by the gateway.
+	Mode string `json:"mode,omitempty"`
 }
 
 // Response answers Hello (gateway -> agent) and SessionRequest (agent -> gateway).
 type Response struct {
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
+	// DeviceKey is the key issued to a mobile device on enrollment.
+	DeviceKey string `json:"device_key,omitempty"`
 }
 
 // WriteFrame marshals v to JSON and writes it as one frame.

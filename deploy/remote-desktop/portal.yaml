@@ -7,6 +7,8 @@ services:
     environment:
       PORTAL_ORIGIN: "${PORTAL_ORIGIN:?set public HTTPS origin}"
       ZABBIX_API: "${ZABBIX_API:?set Zabbix API HTTPS endpoint}"
+      # host:port of the gateway agent listener as phones reach it; needed only for Android enrollment (QR)
+      PORTAL_GATEWAY_AGENTS: "${PORTAL_GATEWAY_AGENTS:-}"
     user: "${RD_UID}:${RD_GID}"
     read_only: true
     cap_drop: [ALL]

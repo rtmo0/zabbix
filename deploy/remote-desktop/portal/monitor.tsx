@@ -3,7 +3,7 @@ import {useEffect, useState} from 'react';
 export type Page = 'computers' | 'hosts' | 'problems' | 'events' | 'latest';
 export type Scope = {page: Page; host?: {hostid: string; name: string}};
 export type Pages = Record<string, boolean>;
-export const titles = {computers:'Компьютеры', hosts:'Хосты', problems:'Проблемы', events:'События', latest:'Последние данные'};
+export const titles = {computers:'Устройства', hosts:'Хосты', problems:'Проблемы', events:'События', latest:'Последние данные'};
 type Host = {hostid: string; name: string; host: string; status: string; maintenance_status: string;
   active_available: string; interfaces: {type: string; available: string}[]};
 type Item = {itemid: string; name: string; name_resolved: string; lastclock: string; lastvalue: string; units: string; state: string};

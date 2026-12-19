@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zabbix Remote</string>
+    <string name="accessibility_label">Zabbix Remote: удалённый ввод</string>
+    <string name="accessibility_description">Выполняет касания, свайпы и кнопки «Назад» и «Домой», которые оператор отправил в активном сеансе. Содержимое экрана не читает.</string>
+
+    <string name="notification_channel">Сеанс удалённой поддержки</string>
+    <string name="notification_title">Сеанс активен</string>
+    <string name="notification_waiting">Ожидание оператора. Экран передаётся только после его подключения.</string>
+    <string name="notification_view">Оператор видит экран. Режим: только просмотр.</string>
+    <string name="notification_control">Оператор видит экран и может им управлять.</string>
+    <string name="notification_stop">Прервать</string>
+
+    <string name="status_not_enrolled">Устройство не зарегистрировано.</string>
+    <string name="status_enrolled">Зарегистрировано: %1$s (шлюз %2$s).</string>
+    <string name="status_active">Сеанс активен.</string>
+    <string name="hint_link">Ссылка из QR-кода (zabbix-mobile://enroll?…)</string>
+    <string name="button_enroll">Зарегистрировать устройство</string>
+    <string name="button_start">Начать сеанс</string>
+    <string name="button_stop">Прервать сеанс</string>
+    <string name="button_accessibility">Включить удалённый ввод</string>
+    <string name="accessibility_off">Удалённый ввод выключен: оператор сможет только смотреть. Включите службу «Zabbix Remote: удалённый ввод» в настройках специальных возможностей.</string>
+    <string name="accessibility_on">Удалённый ввод включён: в режиме управления оператор сможет касаться экрана.</string>
+
+    <string name="enroll_confirm_title">Регистрация устройства</string>
+    <string name="enroll_confirm_message">Зарегистрировать это устройство как «%1$s» на шлюзе %2$s?</string>
+    <string name="enroll_ok">Устройство зарегистрировано.</string>
+    <string name="enroll_failed">Регистрация не удалась: %1$s</string>
+    <string name="enroll_bad_link">Неверная ссылка регистрации: %1$s</string>
+    <string name="button_ok">Зарегистрировать</string>
+    <string name="button_cancel">Отмена</string>
+
+    <string name="consent_title">Согласие на удалённую поддержку</string>
+    <string name="consent_message">Оператор портала сможет видеть всё, что показано на экране этого устройства, включая личные данные и сообщения. Если включён удалённый ввод и оператор выбрал режим управления, он сможет нажимать, листать и возвращаться назад. Пароли и защищённые окна не передаются. Пока сеанс идёт, в панели уведомлений есть кнопка «Прервать». Система дополнительно запросит разрешение на запись экрана. Продолжить?</string>
+    <string name="notifications_required_title">Нужны уведомления</string>
+    <string name="notifications_required_message">Во время сеанса в уведомлении показывается, что экран передаётся, и кнопка «Прервать». Без уведомлений сеанс не начнётся. Включите уведомления для приложения и канала «Сеанс удалённой поддержки».</string>
+    <string name="notifications_open_settings">Настройки уведомлений</string>
+    <string name="error_notifications_blocked">Уведомления отключены: сеанс прерван</string>
+    <string name="consent_agree">Согласен</string>
+    <string name="session_ended">Сеанс завершён: %1$s</string>
+</resources>

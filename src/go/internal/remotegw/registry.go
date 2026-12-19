@@ -28,6 +28,7 @@ import (
 type agentConn struct {
 	host        string
 	version     int
+	kind        string // remotedesktop.ClientAgent or ClientAndroid
 	addr        string
 	connectedAt time.Time
 	session     *yamux.Session
@@ -38,6 +39,7 @@ type agentConn struct {
 type agentStatus struct {
 	Host        string    `json:"host"`
 	Version     int       `json:"version"`
+	Kind        string    `json:"kind"`
 	Address     string    `json:"address"`
 	ConnectedAt time.Time `json:"connected_at"`
 	Sessions    int32     `json:"sessions"`
@@ -90,6 +92,7 @@ func (r *registry) list() []agentStatus {
 		out = append(out, agentStatus{
 			Host:        a.host,
 			Version:     a.version,
+			Kind:        a.kind,
 			Address:     a.addr,
 			ConnectedAt: a.connectedAt,
 			Sessions:    a.sessions.Load(),
