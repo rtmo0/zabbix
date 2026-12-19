@@ -2,7 +2,11 @@ module golang.zabbix.com/tools/zabbix-mcp
 
 go 1.25.0
 
-require github.com/modelcontextprotocol/go-sdk v1.9.1
+require (
+	github.com/go-sql-driver/mysql v1.7.1
+	github.com/lib/pq v1.12.3
+	github.com/modelcontextprotocol/go-sdk v1.9.1
+)
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
