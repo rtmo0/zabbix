@@ -31,6 +31,7 @@ def initialize(base, domain, cert, key):
         gw.mkdir()
         web.mkdir()
         (stage / "clients").mkdir()
+        (stage / "devices").mkdir(mode=0o700)  # writable gateway state: device keys, spent enrollment tokens
         write(stage / "domain", domain)
         for directory in (gw, web):
             if directory == web and cert:
@@ -56,6 +57,7 @@ def initialize(base, domain, cert, key):
         write(gw / "zabbix_remote_gateway.conf",
               "LogType=console\nListenAgents=:10060\nListenWeb=:10061\n"
               "TLSCertFile=/etc/zabbix/server.crt\nTLSKeyFile=/etc/zabbix/server.key\n"
+              "DeviceKeyFile=/var/lib/zabbix-remote/devices.json\n"
               f"TokenSecret={secret}\n")
         write(stage / "frontend.php", "<?php\n$REMOTE_DESKTOP = [\n"
               f"    'gateway_url' => 'wss://{domain}:8443/rdgw/ws',\n"
@@ -68,7 +70,8 @@ def initialize(base, domain, cert, key):
                 entry.rename(destination)
         else:
             stage.rename(state)
-    write(base / ".env", f"RD_UID={os.getuid()}\nRD_GID={os.getgid()}\nPORTAL_ORIGIN=https://{domain}:8443\n")
+    write(base / ".env", f"RD_UID={os.getuid()}\nRD_GID={os.getgid()}\nPORTAL_ORIGIN=https://{domain}:8443\n"
+          f"PORTAL_GATEWAY_AGENTS={domain}:10060\n")
 
 
 def enrol(base, host):

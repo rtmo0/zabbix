@@ -16,6 +16,7 @@ services:
       dockerfile: src/go/conf/remote_gateway/Dockerfile
     volumes:
       - ./state/gateway:/etc/zabbix:ro
+      - ./state/devices:/var/lib/zabbix-remote
     ports:
       - "10060:10060"
     healthcheck:
